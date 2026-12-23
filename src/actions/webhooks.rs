@@ -1,0 +1,249 @@
+use laravel::model::{create, update};
+use serde::Deserialize;
+
+use crate::actions::inbox;
+use crate::models::{
+    AutoReply, Contact, Conversation, Direction, Message, MessageStatus, MessageTemplate, TemplateStatus,
+};
+
+/// The envelope Meta posts to the webhook for every WhatsApp Business Account event.
+#[derive(Debug, Deserialize)]
+pub struct Notification {
+    #[serde(default)]
+    pub entry: Vec<Entry>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Entry {
+    #[serde(default)]
+    pub changes: Vec<Change>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "field", content = "value", rename_all = "snake_case")]
+pub enum Change {
+    Messages(MessagesValue),
+    MessageTemplateStatusUpdate(TemplateStatusValue),
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct MessagesValue {
+    #[serde(default)]
+    pub contacts: Vec<Profile>,
+    #[serde(default)]
+    pub messages: Vec<Incoming>,
+    #[serde(default)]
+    pub statuses: Vec<Status>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Profile {
+    pub wa_id: String,
+    pub profile: Option<ProfileName>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProfileName {
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Incoming {
+    pub id: String,
+    pub from: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub text: Option<Text>,
+    pub button: Option<Text>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Text {
+    #[serde(alias = "text")]
+    pub body: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Status {
+    pub id: String,
+    pub status: String,
+    #[serde(default)]
+    pub errors: Vec<StatusError>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StatusError {
+    pub title: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TemplateStatusValue {
+    pub event: String,
+    pub message_template_id: serde_json::Value,
+    pub message_template_name: Option<String>,
+    pub reason: Option<String>,
+}
+
+const OPT_OUT_WORDS: [&str; 3] = ["STOP", "UNSUBSCRIBE", "STOP ALL"];
+const OPT_IN_WORD: &str = "START";
+
+pub async fn record(notification: Notification) -> laravel::Result<()> {
+    for change in notification.entry.into_iter().flat_map(|entry| entry.changes) {
+        match change {
+            Change::Messages(value) => {
+                for status in &value.statuses {
+                    record_status(status).await?;
+                }
+
+                for incoming in &value.messages {
+                    record_incoming(incoming, &value.contacts).await?;
+                }
+            }
+            Change::MessageTemplateStatusUpdate(value) => record_template_status(value).await?,
+            Change::Other => {}
+        }
+    }
+
+    Ok(())
+}
+
+async fn record_status(status: &Status) -> laravel::Result<()> {
+    let Some(mut message) = Message::first_where(Message::wa_message_id.eq(&status.id)).await? else {
+        return Ok(());
+    };
+
+    let next = match status.status.as_str() {
+        "sent" => MessageStatus::Sent,
+        "delivered" => MessageStatus::Delivered,
+        "read" => MessageStatus::Read,
+        "failed" => MessageStatus::Failed,
+        _ => return Ok(()),
+    };
+
+    // Meta doesn't guarantee order, so a late "delivered" must not overwrite "read"...
+    if next != MessageStatus::Failed && rank(next) <= rank(message.status) {
+        return Ok(());
+    }
+
+    let error = status.errors.first().map(|error| error.title.clone());
+
+    update!(message {
+        status: next,
+        error: error
+    })
+    .await?;
+
+    Ok(())
+}
+
+async fn record_incoming(incoming: &Incoming, profiles: &[Profile]) -> laravel::Result<()> {
+    if Message::query()
+        .filter(Message::wa_message_id.eq(&incoming.id))
+        .exists()
+        .await?
+    {
+        return Ok(());
+    }
+
+    let phone = Contact::normalize_phone(&incoming.from);
+    let name = profiles
+        .iter()
+        .find(|profile| profile.wa_id == incoming.from)
+        .and_then(|profile| profile.profile.as_ref())
+        .map_or_else(|| phone.clone(), |profile| profile.name.clone());
+
+    let mut contact = Contact::first_or_create(Contact::phone.eq(&phone), create!(Contact { name, .. })).await?;
+
+    let body = incoming
+        .text
+        .as_ref()
+        .or(incoming.button.as_ref())
+        .map_or_else(|| format!("[{}]", incoming.kind), |text| text.body.clone());
+
+    create!(Message {
+        contact: &contact,
+        direction: Direction::Inbound,
+        body: &body,
+        status: MessageStatus::Received,
+        wa_message_id: &incoming.id,
+    })
+    .await?;
+
+    Conversation::record_inbound(&contact).await?;
+
+    let command = body.trim().to_uppercase();
+    if OPT_OUT_WORDS.contains(&command.as_str()) {
+        update!(contact { subscribed: false }).await?;
+        return Ok(());
+    }
+
+    if command == OPT_IN_WORD {
+        update!(contact { subscribed: true }).await?;
+    }
+
+    let auto_replies = AutoReply::query()
+        .filter(AutoReply::is_active())
+        .order_by(AutoReply::id)
+        .get()
+        .await?;
+
+    if let Some(auto_reply) = auto_replies.iter().find(|auto_reply| auto_reply.matches(&body)) {
+        inbox::send_text(&contact, &auto_reply.reply, None).await?;
+    }
+
+    Ok(())
+}
+
+async fn record_template_status(value: TemplateStatusValue) -> laravel::Result<()> {
+    let meta_id = match &value.message_template_id {
+        serde_json::Value::String(id) => id.clone(),
+        id => id.to_string(),
+    };
+
+    let mut lookup = MessageTemplate::meta_template_id.eq(&meta_id);
+    if let Some(name) = &value.message_template_name {
+        lookup |= MessageTemplate::name.eq(name);
+    }
+
+    let Some(mut template) = MessageTemplate::first_where(lookup).await? else {
+        return Ok(());
+    };
+
+    match value.event.as_str() {
+        "APPROVED" => {
+            update!(template {
+                status: TemplateStatus::Approved,
+                rejection_reason: None::<String>
+            })
+            .await?
+        }
+        "REJECTED" => {
+            update!(template {
+                status: TemplateStatus::Rejected,
+                rejection_reason: value.reason
+            })
+            .await?
+        }
+        "PENDING" => {
+            update!(template {
+                status: TemplateStatus::Pending
+            })
+            .await?
+        }
+        _ => {}
+    }
+
+    Ok(())
+}
+
+fn rank(status: MessageStatus) -> u8 {
+    match status {
+        MessageStatus::Queued => 0,
+        MessageStatus::Sent => 1,
+        MessageStatus::Delivered => 2,
+        MessageStatus::Read => 3,
+        MessageStatus::Failed | MessageStatus::Received => 4,
+    }
+}

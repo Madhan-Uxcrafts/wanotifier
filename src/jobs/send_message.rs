@@ -1,0 +1,54 @@
+use laravel::model::update;
+use laravel::queue::{Attempt, Queueable, job};
+
+use crate::models::{Contact, Direction, Message, MessageStatus, MessageTemplate};
+use crate::services::whatsapp;
+
+const TRIES: u32 = 3;
+
+/// Delivers one outbound message (a broadcast, an inbox reply, or an auto-reply) through the WhatsApp Cloud API.
+#[derive(Queueable)]
+pub struct SendMessage {
+    pub message: Message,
+}
+
+#[job(name = "messages.send", tries = 3, backoff = [30.seconds(), 5.minutes()])]
+impl SendMessage {
+    async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
+        let mut message = self.message;
+        if message.direction != Direction::Outbound {
+            return Ok(());
+        }
+
+        let contact = Contact::find_or_fail(message.contact_id).await?;
+
+        let sent = match message.message_template_id {
+            Some(template_id) => {
+                let template = MessageTemplate::find_or_fail(template_id).await?;
+                whatsapp::send_template(&contact.phone, &template, &message.template_params).await
+            }
+            None => whatsapp::send_text(&contact.phone, &message.body).await,
+        };
+
+        match sent {
+            Ok(wa_message_id) => {
+                update!(message {
+                    status: MessageStatus::Sent,
+                    wa_message_id: wa_message_id,
+                    error: None::<String>,
+                })
+                .await?;
+            }
+            Err(error) if attempt.number() < TRIES => return Err(error),
+            Err(error) => {
+                update!(message {
+                    status: MessageStatus::Failed,
+                    error: error.to_string()
+                })
+                .await?;
+            }
+        }
+
+        Ok(())
+    }
+}
