@@ -1,0 +1,52 @@
+use laravel::db::Json;
+use laravel::model::create;
+
+use crate::jobs::SendMessage;
+use crate::models::{Contact, Direction, Message, MessageStatus, MessageTemplate, User};
+
+/// Queues a free-form text to the contact. `user` is the team member who wrote it, or `None` for automatic replies.
+pub async fn send_text(contact: &Contact, body: &str, user: Option<&User>) -> laravel::Result<Message> {
+    let message = create!(Message {
+        contact: contact,
+        user_id: user.map(|user| user.id),
+        direction: Direction::Outbound,
+        body: body,
+        status: MessageStatus::Queued,
+    })
+    .await?;
+
+    SendMessage {
+        message: message.clone(),
+    }
+    .dispatch()
+    .await?;
+
+    Ok(message)
+}
+
+/// Queues an approved template to the contact, which works even after the 24-hour reply window has closed.
+pub async fn send_template(
+    contact: &Contact,
+    template: &MessageTemplate,
+    params: Vec<String>,
+    user: &User,
+) -> laravel::Result<Message> {
+    let message = create!(Message {
+        contact: contact,
+        message_template: template,
+        body: template.render(&params),
+        template_params: Json(params),
+        user: user,
+        direction: Direction::Outbound,
+        status: MessageStatus::Queued,
+    })
+    .await?;
+
+    SendMessage {
+        message: message.clone(),
+    }
+    .dispatch()
+    .await?;
+
+    Ok(message)
+}

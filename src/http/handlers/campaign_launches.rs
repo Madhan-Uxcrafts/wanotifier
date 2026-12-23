@@ -1,0 +1,21 @@
+use laravel::inertia;
+use laravel::prelude::*;
+
+use crate::actions;
+use crate::http::handlers::campaigns;
+use crate::models::Campaign;
+
+pub async fn store(campaign: Campaign) -> laravel::Result<Redirect> {
+    if campaign.is_launched() {
+        inertia::flash("error", "This broadcast has already been sent.")?;
+
+        return Ok(redirect!(campaigns::show, &campaign));
+    }
+
+    let id = campaign.id;
+    let queued = actions::campaigns::launch(campaign).await?;
+
+    inertia::flash("success", format!("Sending to {queued} contacts."))?;
+
+    Ok(redirect!(campaigns::show, id))
+}

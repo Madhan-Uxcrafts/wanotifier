@@ -1,0 +1,107 @@
+use laravel::inertia::{self, Page, props};
+use laravel::model::create;
+use laravel::prelude::*;
+use laravel::validation::invalid;
+
+use crate::models::{Campaign, ContactList, Message, MessageStatus, MessageTemplate};
+
+#[laravel::input(fills = Campaign)]
+#[validate(authenticated)]
+pub struct CampaignForm {
+    #[validate(required, max_length(255))]
+    title: String,
+    #[validate(required, exists(MessageTemplate::id))]
+    message_template_id: i64,
+    #[serde(default)]
+    #[validate(max_items(20), each(required, max_length(1024)))]
+    body_params: Vec<String>,
+    #[fill(skip)]
+    #[validate(bail, min_items(1), max_items(50), each(exists(ContactList::id)))]
+    contact_list_ids: Vec<i64>,
+}
+
+pub async fn index() -> laravel::Result<Page> {
+    let campaigns = Campaign::query()
+        .with(Campaign::message_template)
+        .with_count(Campaign::messages)
+        .latest(Campaign::created_at)
+        .get()
+        .await?;
+
+    Ok(inertia::render("Campaigns/Index", props! { campaigns }))
+}
+
+pub async fn create() -> laravel::Result<Page> {
+    let templates = MessageTemplate::query()
+        .filter(MessageTemplate::is_approved())
+        .order_by(MessageTemplate::name)
+        .get()
+        .await?;
+    let lists = ContactList::query()
+        .with_count(ContactList::contacts)
+        .order_by(ContactList::name)
+        .get()
+        .await?;
+
+    Ok(inertia::render("Campaigns/Create", props! { templates, lists }))
+}
+
+pub async fn store(Valid(input): Valid<CampaignForm>) -> laravel::Result<Redirect> {
+    let template = MessageTemplate::find_or_fail(input.message_template_id).await?;
+
+    if !matches!(template.status, crate::models::TemplateStatus::Approved) {
+        invalid!(message_template_id => "Only templates that Meta has approved can be broadcast.");
+    }
+
+    if input.body_params.len() != template.variable_count() {
+        invalid!(body_params => format!("This template needs {} variable values.", template.variable_count()));
+    }
+
+    let campaign = create!(Campaign { ..&input }).await?;
+    campaign.contact_lists().sync(&input.contact_list_ids).await?;
+
+    inertia::flash("success", "Broadcast saved. Review it, then send it.")?;
+
+    Ok(redirect!(show, &campaign))
+}
+
+pub async fn show(campaign: Campaign) -> laravel::Result<Page> {
+    let template = MessageTemplate::find_or_fail(campaign.message_template_id).await?;
+    let lists = campaign.contact_lists().get().await?;
+
+    let mut counts = serde_json::Map::new();
+    for status in [
+        MessageStatus::Queued,
+        MessageStatus::Sent,
+        MessageStatus::Delivered,
+        MessageStatus::Read,
+        MessageStatus::Failed,
+    ] {
+        let count = campaign.messages().filter(Message::status.eq(status)).count().await?;
+        counts.insert(
+            serde_json::to_value(status)?.as_str().unwrap_or_default().to_owned(),
+            count.into(),
+        );
+    }
+
+    let messages = campaign
+        .messages()
+        .with(Message::contact)
+        .order_by(Message::id.desc())
+        .limit(100)
+        .get()
+        .await?;
+
+    Ok(inertia::render(
+        "Campaigns/Show",
+        props! { campaign, template, lists, counts, messages },
+    ))
+}
+
+pub async fn destroy(campaign: Campaign) -> laravel::Result<Redirect> {
+    campaign.delete().await?;
+
+    inertia::flash("success", "Broadcast deleted.")?;
+
+    Ok(redirect!(index))
+}
