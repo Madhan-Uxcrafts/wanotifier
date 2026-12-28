@@ -1,5 +1,6 @@
 mod create_user;
 mod inspire;
+mod limit_company;
 
 use laravel::schedule::{self, Schedule};
 

@@ -1,17 +1,22 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
+import { useCompany } from '@/hooks/useCompany';
 import type { SharedProps } from '@/types';
 
 const navigation = [
-    { href: '/', label: 'Dashboard', match: (url: string) => url === '/' },
-    { href: '/conversations', label: 'Inbox', match: (url: string) => url.startsWith('/conversations') },
-    { href: '/contacts', label: 'Contacts', match: (url: string) => url.startsWith('/contacts') },
-    { href: '/contact-lists', label: 'Lists', match: (url: string) => url.startsWith('/contact-lists') },
-    { href: '/tags', label: 'Tags', match: (url: string) => url.startsWith('/tags') },
-    { href: '/message-templates', label: 'Templates', match: (url: string) => url.startsWith('/message-templates') },
-    { href: '/campaigns', label: 'Broadcasts', match: (url: string) => url.startsWith('/campaigns') },
-    { href: '/auto-replies', label: 'Auto-replies', match: (url: string) => url.startsWith('/auto-replies') },
+    { uri: '', label: 'Dashboard' },
+    { uri: '/conversations', label: 'Inbox' },
+    { uri: '/contacts', label: 'Contacts' },
+    { uri: '/contact-lists', label: 'Lists', nested: true },
+    { uri: '/tags', label: 'Tags', nested: true },
+    { uri: '/smart-segments', label: 'Smart segments', nested: true },
+    { uri: '/contact-imports', label: 'Import / Export', nested: true, managersOnly: true },
+    { uri: '/message-templates', label: 'Templates' },
+    { uri: '/campaigns', label: 'Broadcasts' },
+    { uri: '/auto-replies', label: 'Auto-replies' },
+    { uri: '/members', label: 'Team', managersOnly: true },
+    { uri: '/whatsapp-account/edit', label: 'WhatsApp', ownersOnly: true },
 ];
 
 export default function AppLayout({
@@ -24,9 +29,14 @@ export default function AppLayout({
     children: ReactNode;
 }) {
     const page = usePage<SharedProps>();
-    const { auth, name, whatsappConfigured, unreadConversations } = page.props;
+    const { company, path } = useCompany();
+    const { auth, companies, name, whatsappConnected, unreadConversations } = page.props;
     const { success, error } = page.flash;
-    const path = page.url.split('?')[0];
+    const current = page.url.split('?')[0];
+
+    function isActive(uri: string) {
+        return current === path(uri) || (uri !== '' && current.startsWith(`${path(uri)}/`));
+    }
 
     return (
         <div className="min-h-screen bg-slate-50 text-slate-900 lg:flex">
@@ -40,22 +50,44 @@ export default function AppLayout({
                     <span className="font-semibold text-white">{name}</span>
                 </div>
 
-                <nav className="flex gap-1 overflow-x-auto px-3 lg:flex-col">
-                    {navigation.map((item) => (
-                        <Link
-                            key={item.href}
-                            href={item.href}
-                            prefetch
-                            className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap ${item.match(path) ? 'bg-slate-800 text-white' : 'hover:bg-slate-800/60 hover:text-white'}`}
+                <div className="px-5 pb-4">
+                    {companies.length > 1 ? (
+                        <select
+                            aria-label="Company"
+                            value={company.slug}
+                            onChange={(event) => router.visit(`/${event.target.value}`)}
+                            className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-sm text-white"
                         >
-                            {item.label}
-                            {item.href === '/conversations' && unreadConversations > 0 && (
-                                <span className="rounded-full bg-emerald-500 px-1.5 text-xs font-semibold text-white tabular-nums">
-                                    {unreadConversations}
-                                </span>
-                            )}
-                        </Link>
-                    ))}
+                            {companies.map((item) => (
+                                <option key={item.slug} value={item.slug}>
+                                    {item.name}
+                                </option>
+                            ))}
+                        </select>
+                    ) : (
+                        <p className="truncate text-sm text-slate-400">{company.name}</p>
+                    )}
+                </div>
+
+                <nav className="flex gap-1 overflow-x-auto px-3 lg:flex-col">
+                    {navigation
+                        .filter((item) => company.can_manage || !item.managersOnly)
+                        .filter((item) => company.is_owner || !item.ownersOnly)
+                        .map((item) => (
+                            <Link
+                                key={item.uri}
+                                href={path(item.uri)}
+                                prefetch
+                                className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap ${item.nested ? 'lg:ml-4 lg:py-1.5' : ''} ${isActive(item.uri) ? 'bg-slate-800 text-white' : 'hover:bg-slate-800/60 hover:text-white'}`}
+                            >
+                                {item.label}
+                                {item.uri === '/conversations' && unreadConversations > 0 && (
+                                    <span className="rounded-full bg-emerald-500 px-1.5 text-xs font-semibold text-white tabular-nums">
+                                        {unreadConversations}
+                                    </span>
+                                )}
+                            </Link>
+                        ))}
                 </nav>
 
                 {auth.user && (
@@ -75,10 +107,16 @@ export default function AppLayout({
             </aside>
 
             <main className="min-w-0 flex-1">
-                {!whatsappConfigured && (
+                {!whatsappConnected && (
                     <div className="border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-sm text-amber-900">
-                        WhatsApp isn't connected yet. Add your Cloud API credentials (<code>WHATSAPP_ACCESS_TOKEN</code>
-                        , <code>WHATSAPP_PHONE_NUMBER_ID</code>) to the server's environment before sending.
+                        WhatsApp isn't connected yet, so messages can't be sent.{' '}
+                        {company.is_owner ? (
+                            <Link href={path('/whatsapp-account/edit')} className="font-medium underline">
+                                Connect WhatsApp
+                            </Link>
+                        ) : (
+                            'Ask an owner of this company to connect it.'
+                        )}
                     </div>
                 )}
 

@@ -1,7 +1,8 @@
-import { Head, useForm, usePage } from '@inertiajs/react';
+import { Link, useForm, usePage } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
 import { Button, Field, Input } from '@/components/ui';
+import GuestLayout from '@/layouts/GuestLayout';
 import type { SharedProps } from '@/types';
 
 export default function Login() {
@@ -14,18 +15,18 @@ export default function Login() {
     }
 
     return (
-        <div className="flex min-h-screen items-center justify-center bg-slate-50 px-6">
-            <Head title="Sign in" />
-
-            <form
-                onSubmit={submit}
-                className="w-full max-w-sm space-y-5 rounded-xl border border-slate-200 bg-white p-8 shadow-sm"
-            >
-                <div className="space-y-1">
-                    <h1 className="text-xl font-semibold text-slate-900">Sign in to {name}</h1>
-                    <p className="text-sm text-slate-500">Use the account your administrator created for you.</p>
-                </div>
-
+        <GuestLayout
+            title={`Sign in to ${name}`}
+            footer={
+                <>
+                    New here?{' '}
+                    <Link href="/register" className="font-medium text-emerald-700 hover:underline">
+                        Create a company account
+                    </Link>
+                </>
+            }
+        >
+            <form onSubmit={submit} className="space-y-5">
                 <Field label="Email" error={errors.email}>
                     <Input
                         type="email"
@@ -45,19 +46,24 @@ export default function Login() {
                     />
                 </Field>
 
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                    <input
-                        type="checkbox"
-                        checked={data.remember}
-                        onChange={(event) => setData('remember', event.target.checked)}
-                    />
-                    Remember me
-                </label>
+                <div className="flex items-center justify-between text-sm">
+                    <label className="flex items-center gap-2 text-slate-600">
+                        <input
+                            type="checkbox"
+                            checked={data.remember}
+                            onChange={(event) => setData('remember', event.target.checked)}
+                        />
+                        Remember me
+                    </label>
+                    <Link href="/forgot-password" className="text-emerald-700 hover:underline">
+                        Forgot password?
+                    </Link>
+                </div>
 
                 <Button type="submit" disabled={processing} className="w-full">
                     Sign in
                 </Button>
             </form>
-        </div>
+        </GuestLayout>
     );
 }

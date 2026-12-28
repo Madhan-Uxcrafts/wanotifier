@@ -1,12 +1,17 @@
 import { Link } from '@inertiajs/react';
 
 import { Badge, Card, EmptyState, LinkButton } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import { type Campaign, formatDate } from '@/types';
 
 export default function Index({ campaigns }: { campaigns: Campaign[] }) {
+    const { company, path } = useCompany();
     return (
-        <AppLayout title="Broadcasts" actions={<LinkButton href="/campaigns/create">New broadcast</LinkButton>}>
+        <AppLayout
+            title="Broadcasts"
+            actions={company.can_manage && <LinkButton href={path('/campaigns/create')}>New broadcast</LinkButton>}
+        >
             <Card>
                 {campaigns.length === 0 ? (
                     <EmptyState title="No broadcasts yet">
@@ -17,7 +22,10 @@ export default function Index({ campaigns }: { campaigns: Campaign[] }) {
                         {campaigns.map((campaign) => (
                             <li key={campaign.id} className="flex items-center justify-between gap-4 py-3">
                                 <div>
-                                    <Link href={`/campaigns/${campaign.id}`} className="font-medium hover:underline">
+                                    <Link
+                                        href={path(`/campaigns/${campaign.id}`)}
+                                        className="font-medium hover:underline"
+                                    >
                                         {campaign.title}
                                     </Link>
                                     <p className="text-xs text-slate-500">

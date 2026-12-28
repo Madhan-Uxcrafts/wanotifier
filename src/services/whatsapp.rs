@@ -5,22 +5,24 @@ use serde_json::{Value, json};
 use sha2::Sha256;
 
 use crate::config::services::WhatsApp;
-use crate::models::{ButtonKind, MessageTemplate, TemplateCategory};
+use crate::models::{ButtonKind, MessageTemplate, TemplateCategory, WhatsAppAccount};
 
 #[derive(Debug, thiserror::Error)]
 pub enum WhatsAppError {
-    #[error("WhatsApp isn't configured yet: set {0} in the environment")]
-    NotConfigured(&'static str),
+    #[error("This company hasn't connected WhatsApp yet")]
+    NotConnected,
 
     #[error("WhatsApp rejected the request: {0}")]
     Rejected(String),
 }
 
 /// Sends an approved template to one phone number and returns WhatsApp's message ID.
-pub async fn send_template(to: &str, template: &MessageTemplate, params: &[String]) -> laravel::Result<String> {
-    let config = config();
-    let phone_number_id = required(&config.phone_number_id, "WHATSAPP_PHONE_NUMBER_ID")?;
-
+pub async fn send_template(
+    account: &WhatsAppAccount,
+    to: &str,
+    template: &MessageTemplate,
+    params: &[String],
+) -> laravel::Result<String> {
     let mut components = Vec::new();
     if !params.is_empty() {
         let parameters: Vec<Value> = params
@@ -32,7 +34,8 @@ pub async fn send_template(to: &str, template: &MessageTemplate, params: &[Strin
     }
 
     let response: SendResponse = post(
-        &format!("{}/{phone_number_id}/messages", config.graph_url),
+        account,
+        &format!("{}/{}/messages", graph_url(), account.phone_number_id),
         json!({
             "messaging_product": "whatsapp",
             "to": to,
@@ -50,12 +53,10 @@ pub async fn send_template(to: &str, template: &MessageTemplate, params: &[Strin
 }
 
 /// Submits a template to Meta for review and returns Meta's template ID.
-pub async fn submit_template(template: &MessageTemplate) -> laravel::Result<String> {
-    let config = config();
-    let account_id = required(&config.business_account_id, "WHATSAPP_BUSINESS_ACCOUNT_ID")?;
-
+pub async fn submit_template(account: &WhatsAppAccount, template: &MessageTemplate) -> laravel::Result<String> {
     let response: SubmitResponse = post(
-        &format!("{}/{account_id}/message_templates", config.graph_url),
+        account,
+        &format!("{}/{}/message_templates", graph_url(), account.business_account_id),
         json!({
             "name": template.name,
             "language": template.language,
@@ -69,12 +70,10 @@ pub async fn submit_template(template: &MessageTemplate) -> laravel::Result<Stri
 }
 
 /// Sends a free-form text message, which WhatsApp only accepts within 24 hours of the contact's last message.
-pub async fn send_text(to: &str, body: &str) -> laravel::Result<String> {
-    let config = config();
-    let phone_number_id = required(&config.phone_number_id, "WHATSAPP_PHONE_NUMBER_ID")?;
-
+pub async fn send_text(account: &WhatsAppAccount, to: &str, body: &str) -> laravel::Result<String> {
     let response: SendResponse = post(
-        &format!("{}/{phone_number_id}/messages", config.graph_url),
+        account,
+        &format!("{}/{}/messages", graph_url(), account.phone_number_id),
         json!({
             "messaging_product": "whatsapp",
             "recipient_type": "individual",
@@ -89,22 +88,13 @@ pub async fn send_text(to: &str, body: &str) -> laravel::Result<String> {
 }
 
 /// Fetches every template on the WhatsApp Business Account, following Meta's pagination.
-pub async fn list_templates() -> laravel::Result<Vec<RemoteTemplate>> {
-    let config = config();
-    let account_id = required(&config.business_account_id, "WHATSAPP_BUSINESS_ACCOUNT_ID")?;
-    let token = required(&config.access_token, "WHATSAPP_ACCESS_TOKEN")?.to_owned();
-
+pub async fn list_templates(business_account_id: &str, access_token: &str) -> laravel::Result<Vec<RemoteTemplate>> {
     let mut templates = Vec::new();
-    let mut url = format!("{}/{account_id}/message_templates?limit=100", config.graph_url);
+    let mut url = format!("{}/{business_account_id}/message_templates?limit=100", graph_url());
 
     // Meta caps a page at 100 templates; the guard stops a misbehaving cursor from looping forever.
     for _ in 0..50 {
-        let response = client::get(&url).token(&token).await?;
-        if response.failed() {
-            return Err(rejection(&response.json().unwrap_or_default()).into());
-        }
-
-        let page: TemplatePage = response.json()?;
+        let page: TemplatePage = get(&url, access_token).await?;
         templates.extend(page.data);
 
         match page.paging.and_then(|paging| paging.next) {
@@ -114,6 +104,28 @@ pub async fn list_templates() -> laravel::Result<Vec<RemoteTemplate>> {
     }
 
     Ok(templates)
+}
+
+/// Lists the phone numbers on a WhatsApp Business account, which only a token with access to it can do.
+pub async fn phone_number_ids(business_account_id: &str, access_token: &str) -> laravel::Result<Vec<String>> {
+    let url = format!(
+        "{}/{business_account_id}/phone_numbers?fields=id&limit=100",
+        graph_url()
+    );
+    let page: PhoneNumberPage = get(&url, access_token).await?;
+
+    Ok(page.data.into_iter().map(|number| number.id).collect())
+}
+
+#[derive(Deserialize)]
+struct PhoneNumberPage {
+    #[serde(default)]
+    data: Vec<PhoneNumber>,
+}
+
+#[derive(Deserialize)]
+struct PhoneNumber {
+    id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -160,17 +172,12 @@ struct Paging {
 }
 
 /// Checks Meta's `X-Hub-Signature-256` header against the raw webhook payload.
-pub fn is_valid_signature(payload: &[u8], header: &str) -> bool {
-    let config = config();
-    let Some(secret) = config.app_secret.as_deref().filter(|secret| !secret.is_empty()) else {
-        return false;
-    };
-
+pub fn is_valid_signature(account: &WhatsAppAccount, payload: &[u8], header: &str) -> bool {
     let Some(signature) = header.strip_prefix("sha256=").and_then(|hex| hex::decode(hex).ok()) else {
         return false;
     };
 
-    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(secret.as_bytes()) else {
+    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(account.app_secret.as_bytes()) else {
         return false;
     };
 
@@ -194,20 +201,22 @@ struct SubmitResponse {
     id: String,
 }
 
-fn config() -> WhatsApp {
-    laravel::config().section::<WhatsApp>().clone()
+fn graph_url() -> String {
+    laravel::config().section::<WhatsApp>().graph_url.clone()
 }
 
-fn required<'a>(value: &'a Option<String>, name: &'static str) -> laravel::Result<&'a str> {
-    match value.as_deref() {
-        Some(value) if !value.is_empty() => Ok(value),
-        _ => Err(WhatsAppError::NotConfigured(name).into()),
+async fn get<T: serde::de::DeserializeOwned>(url: &str, access_token: &str) -> laravel::Result<T> {
+    let response = client::get(url).token(access_token).await?;
+
+    if response.failed() {
+        return Err(rejection(&response.json().unwrap_or_default()).into());
     }
+
+    Ok(response.json()?)
 }
 
-async fn post<T: serde::de::DeserializeOwned>(url: &str, body: Value) -> laravel::Result<T> {
-    let token = required(&config().access_token, "WHATSAPP_ACCESS_TOKEN")?.to_owned();
-    let response = client::post(url).token(&token).json(body).await?;
+async fn post<T: serde::de::DeserializeOwned>(account: &WhatsAppAccount, url: &str, body: Value) -> laravel::Result<T> {
+    let response = client::post(url).token(&account.access_token).json(body).await?;
 
     if response.failed() {
         return Err(rejection(&response.json().unwrap_or_default()).into());

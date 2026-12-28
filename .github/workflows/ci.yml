@@ -75,5 +75,11 @@ jobs:
             - name: Lint and format
               run: npm run check
 
+            - name: Test
+              run: npm test
+              env:
+                  # The Laravel plugin refuses to start Vite in CI, which the tests need...
+                  LARAVEL_BYPASS_ENV_CHECK: 1
+
             - name: Build assets
               run: npm run build

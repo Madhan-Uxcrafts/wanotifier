@@ -2,6 +2,7 @@ import { Link, router, useForm, usePage, usePoll } from '@inertiajs/react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import { Badge, Button, Card, Field, Input, MessagePreview, Select, TagPill, Textarea } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import {
     type Contact,
@@ -27,6 +28,7 @@ interface Props {
 }
 
 export default function Show({ conversation, contact, tags, messages, templates, users, can_send_text }: Props) {
+    const { path } = useCompany();
     const { auth } = usePage<SharedProps>().props;
     const [mode, setMode] = useState<'text' | 'template'>(can_send_text ? 'text' : 'template');
     const thread = useRef<HTMLDivElement>(null);
@@ -39,7 +41,7 @@ export default function Show({ conversation, contact, tags, messages, templates,
 
     function updateConversation(changes: Partial<Pick<Conversation, 'status' | 'assigned_user_id'>>) {
         router.put(
-            `/conversations/${conversation.id}`,
+            path(`/conversations/${conversation.id}`),
             {
                 status: conversation.status,
                 assigned_user_id: conversation.assigned_user_id,
@@ -134,7 +136,7 @@ export default function Show({ conversation, contact, tags, messages, templates,
                             </div>
                         </dl>
                         <Link
-                            href={`/contacts/${contact.id}/edit`}
+                            href={path(`/contacts/${contact.id}/edit`)}
                             className="mt-4 inline-block text-sm text-emerald-700 hover:underline"
                         >
                             Edit contact and tags
@@ -210,11 +212,12 @@ function Bubble({ message }: { message: Message }) {
 }
 
 function TextReply({ conversationId, enabled }: { conversationId: number; enabled: boolean }) {
+    const { path } = useCompany();
     const { data, setData, post, processing, errors, reset } = useForm({ body: '' });
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        post(`/conversations/${conversationId}/replies`, { preserveScroll: true, onSuccess: () => reset() });
+        post(path(`/conversations/${conversationId}/replies`), { preserveScroll: true, onSuccess: () => reset() });
     }
 
     if (!enabled) {
@@ -251,6 +254,7 @@ function TextReply({ conversationId, enabled }: { conversationId: number; enable
 }
 
 function TemplateReply({ conversationId, templates }: { conversationId: number; templates: MessageTemplate[] }) {
+    const { path } = useCompany();
     const { data, setData, post, processing, errors, reset } = useForm({
         message_template_id: null as number | null,
         body_params: [] as string[],
@@ -267,7 +271,7 @@ function TemplateReply({ conversationId, templates }: { conversationId: number; 
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        post(`/conversations/${conversationId}/replies`, { preserveScroll: true, onSuccess: () => reset() });
+        post(path(`/conversations/${conversationId}/replies`), { preserveScroll: true, onSuccess: () => reset() });
     }
 
     if (templates.length === 0) {

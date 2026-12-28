@@ -3,7 +3,8 @@ use serde::Deserialize;
 
 use crate::actions::inbox;
 use crate::models::{
-    AutoReply, Contact, Conversation, Direction, Message, MessageStatus, MessageTemplate, TemplateStatus,
+    AutoReply, Company, Contact, Conversation, Direction, Message, MessageStatus, MessageTemplate, TemplateStatus,
+    WhatsAppAccount,
 };
 
 /// The envelope Meta posts to the webhook for every WhatsApp Business Account event.
@@ -15,6 +16,9 @@ pub struct Notification {
 
 #[derive(Debug, Deserialize)]
 pub struct Entry {
+    /// The WhatsApp Business account the changes are about.
+    #[serde(default)]
+    pub id: String,
     #[serde(default)]
     pub changes: Vec<Change>,
 }
@@ -31,11 +35,19 @@ pub enum Change {
 #[derive(Debug, Default, Deserialize)]
 pub struct MessagesValue {
     #[serde(default)]
+    pub metadata: Metadata,
+    #[serde(default)]
     pub contacts: Vec<Profile>,
     #[serde(default)]
     pub messages: Vec<Incoming>,
     #[serde(default)]
     pub statuses: Vec<Status>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Metadata {
+    #[serde(default)]
+    pub phone_number_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -89,28 +101,40 @@ pub struct TemplateStatusValue {
 const OPT_OUT_WORDS: [&str; 3] = ["STOP", "UNSUBSCRIBE", "STOP ALL"];
 const OPT_IN_WORD: &str = "START";
 
-pub async fn record(notification: Notification) -> laravel::Result<()> {
-    for change in notification.entry.into_iter().flat_map(|entry| entry.changes) {
+/// Records what Meta reported about one company's account.
+///
+/// Each company signs with its own app secret, so a valid signature doesn't prove the payload is about its own number.
+/// Anything about another account is ignored.
+pub async fn record(account: &WhatsAppAccount, notification: Notification) -> laravel::Result<()> {
+    let changes = notification
+        .entry
+        .into_iter()
+        .filter(|entry| entry.id == account.business_account_id)
+        .flat_map(|entry| entry.changes);
+
+    for change in changes {
         match change {
-            Change::Messages(value) => {
+            Change::Messages(value) if value.metadata.phone_number_id == account.phone_number_id => {
                 for status in &value.statuses {
-                    record_status(status).await?;
+                    record_status(account.company_id, status).await?;
                 }
 
                 for incoming in &value.messages {
-                    record_incoming(incoming, &value.contacts).await?;
+                    record_incoming(account.company_id, incoming, &value.contacts).await?;
                 }
             }
-            Change::MessageTemplateStatusUpdate(value) => record_template_status(value).await?,
-            Change::Other => {}
+            Change::MessageTemplateStatusUpdate(value) => record_template_status(account.company_id, value).await?,
+            Change::Messages(_) | Change::Other => {}
         }
     }
 
     Ok(())
 }
 
-async fn record_status(status: &Status) -> laravel::Result<()> {
-    let Some(mut message) = Message::first_where(Message::wa_message_id.eq(&status.id)).await? else {
+async fn record_status(company_id: i64, status: &Status) -> laravel::Result<()> {
+    let Some(mut message) =
+        Message::first_where(Message::company_id.eq(company_id) & Message::wa_message_id.eq(&status.id)).await?
+    else {
         return Ok(());
     };
 
@@ -138,8 +162,9 @@ async fn record_status(status: &Status) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn record_incoming(incoming: &Incoming, profiles: &[Profile]) -> laravel::Result<()> {
+async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profile]) -> laravel::Result<()> {
     if Message::query()
+        .filter(Message::company_id.eq(company_id))
         .filter(Message::wa_message_id.eq(&incoming.id))
         .exists()
         .await?
@@ -154,7 +179,11 @@ async fn record_incoming(incoming: &Incoming, profiles: &[Profile]) -> laravel::
         .and_then(|profile| profile.profile.as_ref())
         .map_or_else(|| phone.clone(), |profile| profile.name.clone());
 
-    let mut contact = Contact::first_or_create(Contact::phone.eq(&phone), create!(Contact { name, .. })).await?;
+    let mut contact = Contact::first_or_create(
+        Contact::company_id.eq(company_id) & Contact::phone.eq(&phone),
+        create!(Contact { name, saved: false, .. }),
+    )
+    .await?;
 
     let body = incoming
         .text
@@ -163,6 +192,7 @@ async fn record_incoming(incoming: &Incoming, profiles: &[Profile]) -> laravel::
         .map_or_else(|| format!("[{}]", incoming.kind), |text| text.body.clone());
 
     create!(Message {
+        company_id: company_id,
         contact: &contact,
         direction: Direction::Inbound,
         body: &body,
@@ -183,7 +213,12 @@ async fn record_incoming(incoming: &Incoming, profiles: &[Profile]) -> laravel::
         update!(contact { subscribed: true }).await?;
     }
 
+    if Company::find_or_fail(company_id).await?.is_suspended() {
+        return Ok(());
+    }
+
     let auto_replies = AutoReply::query()
+        .filter(AutoReply::company_id.eq(company_id))
         .filter(AutoReply::is_active())
         .order_by(AutoReply::id)
         .get()
@@ -196,7 +231,7 @@ async fn record_incoming(incoming: &Incoming, profiles: &[Profile]) -> laravel::
     Ok(())
 }
 
-async fn record_template_status(value: TemplateStatusValue) -> laravel::Result<()> {
+async fn record_template_status(company_id: i64, value: TemplateStatusValue) -> laravel::Result<()> {
     let meta_id = match &value.message_template_id {
         serde_json::Value::String(id) => id.clone(),
         id => id.to_string(),
@@ -207,7 +242,8 @@ async fn record_template_status(value: TemplateStatusValue) -> laravel::Result<(
         lookup |= MessageTemplate::name.eq(name);
     }
 
-    let Some(mut template) = MessageTemplate::first_where(lookup).await? else {
+    let Some(mut template) = MessageTemplate::first_where(MessageTemplate::company_id.eq(company_id) & lookup).await?
+    else {
         return Ok(());
     };
 

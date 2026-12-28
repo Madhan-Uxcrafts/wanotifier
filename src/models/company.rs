@@ -1,0 +1,156 @@
+use laravel::auth::{Access, policy};
+use laravel::console::clap;
+use laravel::model::{BelongsToMany, Faker, HasMany, HasOne, IntoCreate, create, factory, join_row, model};
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::models::{
+    AutoReply, Campaign, Contact, ContactImport, ContactList, Conversation, Invitation, Message, MessageTemplate,
+    SmartSegment, Tag, User, WhatsAppAccount,
+};
+
+/// First URL segments the app uses itself, so no company may take them as its slug.
+const RESERVED_SLUGS: [&str; 15] = [
+    "admin",
+    "api",
+    "broadcasting",
+    "build",
+    "forgot-password",
+    "invitations",
+    "login",
+    "logout",
+    "password",
+    "register",
+    "reset-password",
+    "settings",
+    "storage",
+    "up",
+    "verify-email",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum CompanyStatus {
+    Active,
+    Suspended,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, clap::ValueEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Owner,
+    Admin,
+    Agent,
+}
+
+impl Role {
+    pub fn can_manage(self) -> bool {
+        matches!(self, Role::Owner | Role::Admin)
+    }
+
+    /// Whether someone with this role may give out, change or take away the other role.
+    pub fn can_assign(self, other: Role) -> bool {
+        self == Role::Owner || self == Role::Admin && other != Role::Owner
+    }
+}
+
+/// A tenant: every contact, template, broadcast and conversation belongs to exactly one company.
+#[model(route_key = "slug")]
+pub struct Company {
+    pub id: i64,
+    pub name: String,
+    pub slug: String,
+    #[default]
+    pub status: CompanyStatus,
+    /// Template messages the company may send in any 24 hours.
+    #[default]
+    pub daily_template_limit: i64,
+    /// When the last message of its broadcasts is due, so the next broadcast starts after it.
+    pub broadcasting_until: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+
+    #[belongs_to_many]
+    pub users: BelongsToMany<User, Membership>,
+    #[has_many]
+    pub invitations: HasMany<Invitation>,
+    #[has_one]
+    pub whatsapp_account: HasOne<Option<WhatsAppAccount>>,
+    #[has_many]
+    pub contacts: HasMany<Contact>,
+    #[has_many]
+    pub contact_lists: HasMany<ContactList>,
+    #[has_many]
+    pub contact_imports: HasMany<ContactImport>,
+    #[has_many]
+    pub smart_segments: HasMany<SmartSegment>,
+    #[has_many]
+    pub tags: HasMany<Tag>,
+    #[has_many]
+    pub message_templates: HasMany<MessageTemplate>,
+    #[has_many]
+    pub campaigns: HasMany<Campaign>,
+    #[has_many]
+    pub messages: HasMany<Message>,
+    #[has_many]
+    pub conversations: HasMany<Conversation>,
+    #[has_many]
+    pub auto_replies: HasMany<AutoReply>,
+}
+
+impl Company {
+    pub fn is_suspended(&self) -> bool {
+        self.status == CompanyStatus::Suspended
+    }
+
+    pub fn is_reserved_slug(slug: &str) -> bool {
+        RESERVED_SLUGS.contains(&slug)
+    }
+}
+
+#[join_row(table = "memberships")]
+pub struct Membership {
+    pub role: Role,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+pub struct CompanyPolicy;
+
+#[policy]
+impl CompanyPolicy {
+    pub async fn view(user: &User, company: &Company) -> laravel::Result<Access> {
+        Ok(match user.role_in(company).await? {
+            None => Access::deny_as_not_found(),
+            Some(_) if company.is_suspended() => Access::deny("This company is suspended."),
+            Some(_) => Access::allow(),
+        })
+    }
+
+    pub async fn manage(user: &User, company: &Company) -> laravel::Result<bool> {
+        Ok(user.role_in(company).await?.is_some_and(Role::can_manage))
+    }
+
+    pub async fn connect_whatsapp(user: &User, company: &Company) -> laravel::Result<bool> {
+        Ok(user.role_in(company).await? == Some(Role::Owner))
+    }
+}
+
+#[factory(Company)]
+pub struct CompanyFactory;
+
+impl CompanyFactory {
+    fn definition(fake: &mut Faker) -> impl IntoCreate<Company> {
+        let name = fake.unique().company();
+
+        create!(Company {
+            slug: name.slug(),
+            name,
+        })
+    }
+
+    pub fn suspended(self) -> Self {
+        self.state(|company, _| company.status(CompanyStatus::Suspended))
+    }
+}

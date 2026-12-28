@@ -1,23 +1,14 @@
-use app::models::{MessageTemplate, TemplateStatus, User};
+use app::models::{Company, MessageTemplate, Role, TemplateStatus, User, WhatsAppAccount};
 use laravel::http::{Method, client};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
-fn app_with_whatsapp() -> Application {
-    app::testing::configure()
-        .with_envs([
-            ("WHATSAPP_ACCESS_TOKEN", "test-token"),
-            ("WHATSAPP_PHONE_NUMBER_ID", "1001"),
-            ("WHATSAPP_BUSINESS_ACCOUNT_ID", "2002"),
-        ])
-        .create()
-}
-
 #[laravel::test]
 async fn new_templates_are_saved_as_drafts(app: Application) -> laravel::Result<()> {
-    let user = User::factory().create().await?;
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
 
-    app.post("/message-templates")
+    app.post(format!("/{}/message-templates", company.slug))
         .acting_as(&user)
         .json(json!({
             "name": "diwali_offer",
@@ -42,9 +33,10 @@ async fn new_templates_are_saved_as_drafts(app: Application) -> laravel::Result<
 
 #[laravel::test]
 async fn template_names_must_follow_metas_rules(app: Application) -> laravel::Result<()> {
-    let user = User::factory().create().await?;
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
 
-    app.post("/message-templates")
+    app.post(format!("/{}/message-templates", company.slug))
         .acting_as(&user)
         .json(json!({ "name": "Diwali Offer!", "category": "marketing", "language": "en_US", "body": "Hi" }))
         .await
@@ -53,21 +45,27 @@ async fn template_names_must_follow_metas_rules(app: Application) -> laravel::Re
     Ok(())
 }
 
-#[laravel::test(app = app_with_whatsapp)]
+#[laravel::test]
 async fn drafts_can_be_submitted_to_meta(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
+    create!(WhatsAppAccount::factory() { company: &company, phone_number_id: "1001", business_account_id: "2002" })
+        .await?;
     let http = client::fake()
         .with(
             "graph.facebook.com/*/2002/message_templates",
             json!({ "id": "987", "status": "PENDING" }),
         )
         .prevent_stray_requests();
-    let user = User::factory().create().await?;
-    let template = MessageTemplate::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    let template = MessageTemplate::factory().recycle(&company).create().await?;
 
-    app.post(format!("/message-templates/{}/submission", template.id))
-        .acting_as(&user)
-        .await
-        .assert_redirect();
+    app.post(format!(
+        "/{}/message-templates/{}/submission",
+        company.slug, template.id
+    ))
+    .acting_as(&user)
+    .await
+    .assert_redirect();
 
     http.assert_sent(|request| {
         request.method() == Method::POST
@@ -84,21 +82,27 @@ async fn drafts_can_be_submitted_to_meta(app: Application) -> laravel::Result<()
     Ok(())
 }
 
-#[laravel::test(app = app_with_whatsapp)]
+#[laravel::test]
 async fn a_rejected_submission_keeps_the_draft(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
+    create!(WhatsAppAccount::factory() { company: &company, phone_number_id: "1001", business_account_id: "2002" })
+        .await?;
     let _http = client::fake().with(
         "graph.facebook.com/*",
         client::response()
             .status(400)
             .json(json!({ "error": { "message": "Invalid parameter" } })),
     );
-    let user = User::factory().create().await?;
-    let template = MessageTemplate::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    let template = MessageTemplate::factory().recycle(&company).create().await?;
 
-    app.post(format!("/message-templates/{}/submission", template.id))
-        .acting_as(&user)
-        .await
-        .assert_redirect();
+    app.post(format!(
+        "/{}/message-templates/{}/submission",
+        company.slug, template.id
+    ))
+    .acting_as(&user)
+    .await
+    .assert_redirect();
 
     assert_eq!(
         MessageTemplate::find_or_fail(template.id).await?.status,
@@ -110,10 +114,11 @@ async fn a_rejected_submission_keeps_the_draft(app: Application) -> laravel::Res
 
 #[laravel::test]
 async fn approved_templates_cannot_be_edited(app: Application) -> laravel::Result<()> {
-    let user = User::factory().create().await?;
-    let template = MessageTemplate::factory().approved().create().await?;
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    let template = MessageTemplate::factory().approved().recycle(&company).create().await?;
 
-    app.put(format!("/message-templates/{}", template.id))
+    app.put(format!("/{}/message-templates/{}", company.slug, template.id))
         .acting_as(&user)
         .json(json!({ "name": "changed", "category": "utility", "language": "en_US", "body": "Changed" }))
         .await
@@ -124,8 +129,11 @@ async fn approved_templates_cannot_be_edited(app: Application) -> laravel::Resul
     Ok(())
 }
 
-#[laravel::test(app = app_with_whatsapp)]
+#[laravel::test]
 async fn templates_made_in_meta_can_be_synced(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
+    create!(WhatsAppAccount::factory() { company: &company, phone_number_id: "1001", business_account_id: "2002" })
+        .await?;
     let _http = client::fake()
         .with(
             "graph.facebook.com/*/2002/message_templates*",
@@ -169,13 +177,15 @@ async fn templates_made_in_meta_can_be_synced(app: Application) -> laravel::Resu
             }),
         )
         .prevent_stray_requests();
-    let user = User::factory().create().await?;
-    let existing = create!(MessageTemplate::factory() { name: "welcome_back" }).await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    let existing = create!(MessageTemplate::factory() { name: "welcome_back" })
+        .recycle(&company)
+        .await?;
 
-    app.post("/message-templates/sync")
+    app.post(format!("/{}/message-templates/sync", company.slug))
         .acting_as(&user)
         .await
-        .assert_redirect_to("/message-templates");
+        .assert_redirect_to(format!("/{}/message-templates", company.slug));
 
     let synced = MessageTemplate::first_where(MessageTemplate::name.eq("order_update"))
         .await?

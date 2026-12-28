@@ -1,13 +1,27 @@
+export type Role = 'owner' | 'admin' | 'agent';
+
 export interface User {
     id: number;
     name: string;
     email: string;
 }
 
+export interface Company {
+    name: string;
+    slug: string;
+}
+
+export interface CurrentCompany extends Company {
+    can_manage: boolean;
+    is_owner: boolean;
+}
+
 export interface SharedProps {
     name: string;
     auth: { user: User | null };
-    whatsappConfigured: boolean;
+    company: CurrentCompany | null;
+    companies: Company[];
+    whatsappConnected: boolean;
     unreadConversations: number;
     [key: string]: unknown;
 }
@@ -15,8 +29,15 @@ export interface SharedProps {
 export interface ContactList {
     id: number;
     name: string;
+    is_default: boolean;
     contacts_count?: number;
     created_at: string;
+}
+
+export interface ContactAttribute {
+    id: number;
+    name: string;
+    value: string;
 }
 
 export interface Contact {
@@ -24,10 +45,15 @@ export interface Contact {
     name: string;
     phone: string;
     email: string | null;
+    last_name: string | null;
     subscribed: boolean;
+    saved: boolean;
+    picture_path: string | null;
     created_at: string;
+    updated_at: string;
     contact_lists?: ContactList[];
     tags?: Tag[];
+    custom_attributes?: ContactAttribute[];
     latest_message?: Message | null;
 }
 
@@ -149,4 +175,41 @@ export function formatTime(value: string): string {
     return date.toDateString() === today.toDateString()
         ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
         : date.toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
+export function formatDay(value: string): string {
+    return new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+export type SegmentField = 'list' | 'tag' | 'attribute';
+export type SegmentOperator = 'equals' | 'not_equals' | 'contains' | 'starts_with' | 'ends_with';
+
+export interface SegmentCondition {
+    field: SegmentField;
+    attribute: string | null;
+    operator: SegmentOperator;
+    value: string;
+}
+
+export interface SegmentGroup {
+    conditions: SegmentCondition[];
+}
+
+export interface SmartSegment {
+    id: number;
+    name: string;
+    filters: SegmentGroup[];
+    created_at: string;
+    updated_at: string;
+}
+
+export interface ContactImport {
+    id: number;
+    columns: { name: string; sample: string }[];
+    status: 'draft' | 'queued' | 'processing' | 'completed' | 'failed';
+    processed: number;
+    skipped: number;
+    total: number;
+    started_at: string | null;
+    finished_at: string | null;
 }

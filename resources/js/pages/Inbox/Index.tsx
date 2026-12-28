@@ -2,6 +2,7 @@ import { Link, router, usePoll } from '@inertiajs/react';
 import { type FormEvent, useState } from 'react';
 
 import { Card, EmptyState, Input, Pagination, TagPill } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import { type Conversation, type Paginator, formatTime } from '@/types';
 
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export default function Index({ conversations, counts, view, search }: Props) {
+    const { path } = useCompany();
     const [query, setQuery] = useState(search);
 
     usePoll(10_000, { only: ['conversations', 'counts', 'unreadConversations'] });
@@ -27,7 +29,7 @@ export default function Index({ conversations, counts, view, search }: Props) {
     ];
 
     function filter(params: { view?: View; search?: string }) {
-        router.get('/conversations', { view, search: query, ...params }, { preserveState: true, replace: true });
+        router.get(path('/conversations'), { view, search: query, ...params }, { preserveState: true, replace: true });
     }
 
     function submit(event: FormEvent) {
@@ -79,7 +81,7 @@ export default function Index({ conversations, counts, view, search }: Props) {
                                 return (
                                     <li key={conversation.id}>
                                         <Link
-                                            href={`/conversations/${conversation.id}`}
+                                            href={path(`/conversations/${conversation.id}`)}
                                             className="flex items-start gap-3 px-5 py-3 hover:bg-slate-50"
                                         >
                                             <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-sm font-semibold text-emerald-800">

@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 
 import { Badge, Button, Card, EmptyState, MessagePreview } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import {
     type Campaign,
@@ -8,6 +9,7 @@ import {
     type Message,
     type MessageStatus,
     type MessageTemplate,
+    type SmartSegment,
     formatDate,
     renderBody,
 } from '@/types';
@@ -16,23 +18,36 @@ interface Props {
     campaign: Campaign;
     template: MessageTemplate;
     lists: ContactList[];
+    segments: SmartSegment[];
     counts: Record<Exclude<MessageStatus, 'received'>, number>;
     messages: Message[];
+    sends_left: number;
+    daily_limit: number;
 }
 
-export default function Show({ campaign, template, lists, counts, messages }: Props) {
+export default function Show({
+    campaign,
+    template,
+    lists,
+    segments,
+    counts,
+    messages,
+    sends_left,
+    daily_limit,
+}: Props) {
+    const { company, path } = useCompany();
     const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-    const listNames = lists.map((list) => list.name).join(', ');
+    const listNames = [...lists, ...segments].map((audience) => audience.name).join(', ');
 
     function launch() {
-        if (confirm('Send this broadcast now? Messages go out immediately and can’t be recalled.')) {
-            router.post(`/campaigns/${campaign.id}/launch`);
+        if (confirm('Send this broadcast now? Messages can’t be recalled once they go out.')) {
+            router.post(path(`/campaigns/${campaign.id}/launch`));
         }
     }
 
     function destroy() {
         if (confirm('Delete this broadcast and its delivery report?')) {
-            router.delete(`/campaigns/${campaign.id}`);
+            router.delete(path(`/campaigns/${campaign.id}`));
         }
     }
 
@@ -41,18 +56,27 @@ export default function Show({ campaign, template, lists, counts, messages }: Pr
             title={campaign.title}
             actions={
                 <>
-                    {!campaign.launched_at && <Button onClick={launch}>Send now</Button>}
+                    {company.can_manage && !campaign.launched_at && <Button onClick={launch}>Send now</Button>}
                     {campaign.launched_at && (
                         <Button variant="secondary" onClick={() => router.reload({ only: ['counts', 'messages'] })}>
                             Refresh
                         </Button>
                     )}
-                    <Button variant="secondary" onClick={destroy}>
-                        Delete
-                    </Button>
+                    {company.can_manage && (
+                        <Button variant="secondary" onClick={destroy}>
+                            Delete
+                        </Button>
+                    )}
                 </>
             }
         >
+            {!campaign.launched_at && (
+                <p className="text-sm text-slate-600">
+                    {company.name} can send {sends_left.toLocaleString()} more template messages now. Its limit is{' '}
+                    {daily_limit.toLocaleString()} in any 24 hours.
+                </p>
+            )}
+
             <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
                     <p className="text-xs text-slate-500">Recipients</p>

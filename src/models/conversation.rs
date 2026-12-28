@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Contact, User};
+use crate::models::{Company, Contact, User};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -16,6 +16,7 @@ pub enum ConversationStatus {
 #[model]
 pub struct Conversation {
     pub id: i64,
+    pub company_id: i64,
     pub contact_id: i64,
     pub assigned_user_id: Option<u64>,
     #[default]
@@ -27,6 +28,8 @@ pub struct Conversation {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
+    #[belongs_to]
+    pub company: BelongsTo<Company>,
     #[belongs_to]
     pub contact: BelongsTo<Contact>,
     #[belongs_to]
@@ -58,6 +61,7 @@ impl Conversation {
             }
             None => {
                 create!(Conversation {
+                    company_id: contact.company_id,
                     contact: contact,
                     unread: true,
                     last_message_at: now.clone(),
@@ -85,6 +89,7 @@ pub struct ConversationFactory;
 impl ConversationFactory {
     fn definition(_fake: &mut Faker) -> impl IntoCreate<Conversation> {
         create!(Conversation {
+            company: Company::factory(),
             contact: Contact::factory(),
             last_message_at: laravel::now(),
             last_inbound_at: laravel::now(),

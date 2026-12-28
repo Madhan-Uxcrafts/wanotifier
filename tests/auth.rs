@@ -1,4 +1,4 @@
-use app::models::User;
+use app::models::{Company, Role, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -14,7 +14,8 @@ async fn guests_are_sent_to_the_login_page(app: Application) {
 
 #[laravel::test]
 async fn team_members_can_sign_in(app: Application) -> laravel::Result<()> {
-    let user = create!(User::factory() { password: "password" }).await?;
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Agent).create().await?;
 
     let response = app
         .post("/login")
@@ -23,7 +24,7 @@ async fn team_members_can_sign_in(app: Application) -> laravel::Result<()> {
 
     response.assert_redirect_to("/").assert_authenticated_as(&user);
 
-    app.get("/")
+    app.get(format!("/{}", company.slug))
         .with_cookies_from(&response)
         .await
         .assert_ok()
