@@ -1,7 +1,7 @@
-use laravel::model::{create, update};
+use laravel::model::{FoundOrCreated, create, update};
 use serde::Deserialize;
 
-use crate::actions::inbox;
+use crate::actions::{inbox, outgoing_webhooks};
 use crate::models::{
     AutoReply, Company, Contact, Conversation, Direction, Message, MessageStatus, MessageTemplate, TemplateStatus,
     WhatsAppAccount,
@@ -179,11 +179,16 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
         .and_then(|profile| profile.profile.as_ref())
         .map_or_else(|| phone.clone(), |profile| profile.name.clone());
 
-    let mut contact = Contact::first_or_create(
+    let contact = Contact::first_or_create(
         Contact::company_id.eq(company_id) & Contact::phone.eq(&phone),
         create!(Contact { name, saved: false, .. }),
     )
+    .found_or_created()
     .await?;
+    if let FoundOrCreated::Created(contact) = &contact {
+        outgoing_webhooks::contact_created(contact).await?;
+    }
+    let mut contact = contact.into_model();
 
     let body = incoming
         .text
@@ -205,12 +210,12 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
 
     let command = body.trim().to_uppercase();
     if OPT_OUT_WORDS.contains(&command.as_str()) {
-        update!(contact { subscribed: false }).await?;
+        set_subscribed(&mut contact, false).await?;
         return Ok(());
     }
 
     if command == OPT_IN_WORD {
-        update!(contact { subscribed: true }).await?;
+        set_subscribed(&mut contact, true).await?;
     }
 
     if Company::find_or_fail(company_id).await?.is_suspended() {
@@ -227,6 +232,15 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
     if let Some(auto_reply) = auto_replies.iter().find(|auto_reply| auto_reply.matches(&body)) {
         inbox::send_text(&contact, &auto_reply.reply, None).await?;
     }
+
+    Ok(())
+}
+
+async fn set_subscribed(contact: &mut Contact, subscribed: bool) -> laravel::Result<()> {
+    outgoing_webhooks::contact_changes(contact.company_id, &[contact.id], async {
+        update!(contact { subscribed }).await
+    })
+    .await?;
 
     Ok(())
 }

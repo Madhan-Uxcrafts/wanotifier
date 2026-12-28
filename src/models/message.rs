@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Campaign, Company, Contact, MessageTemplate, User};
+use crate::models::{Campaign, Company, Contact, MessageTemplate, TriggerRequest, User};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -32,6 +32,7 @@ pub struct Message {
     pub contact_id: i64,
     pub campaign_id: Option<i64>,
     pub message_template_id: Option<i64>,
+    pub trigger_request_id: Option<i64>,
     #[default]
     pub template_params: Json<Vec<String>>,
     pub user_id: Option<u64>,
@@ -51,6 +52,8 @@ pub struct Message {
     pub campaign: BelongsTo<Option<Campaign>>,
     #[belongs_to]
     pub message_template: BelongsTo<Option<MessageTemplate>>,
+    #[belongs_to]
+    pub trigger_request: BelongsTo<Option<TriggerRequest>>,
     #[belongs_to]
     pub user: BelongsTo<Option<User>>,
 }

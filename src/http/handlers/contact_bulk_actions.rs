@@ -7,6 +7,7 @@ use laravel::storage;
 use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
+use crate::actions::outgoing_webhooks;
 use crate::http::handlers::contacts::ContactFilters;
 use crate::models::{Company, CompanyPolicy, Contact, ContactList, Tag, User};
 
@@ -61,7 +62,11 @@ pub async fn store(
         invalid!(contact_ids => "Select at least one contact.");
     }
 
-    db::transaction(async |_| apply(&input, company.id, &contacts).await).await?;
+    let ids: Vec<i64> = contacts.iter().map(|contact| contact.id).collect();
+    db::transaction(async |_| {
+        outgoing_webhooks::contact_changes(company.id, &ids, apply(&input, company.id, &ids)).await
+    })
+    .await?;
 
     if input.action == BulkAction::Delete {
         for picture in contacts.iter().filter_map(|contact| contact.picture_path.as_ref()) {
@@ -81,9 +86,7 @@ pub async fn store(
     Ok(Redirect::back())
 }
 
-async fn apply(input: &BulkActionForm, company_id: i64, contacts: &[Contact]) -> laravel::Result<()> {
-    let ids: Vec<i64> = contacts.iter().map(|contact| contact.id).collect();
-
+async fn apply(input: &BulkActionForm, company_id: i64, ids: &[i64]) -> laravel::Result<()> {
     // SQLite caps the number of bound values in one statement...
     for ids in ids.chunks(500) {
         let selected = Contact::query().filter(Contact::id.is_in(ids));

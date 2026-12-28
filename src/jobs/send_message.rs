@@ -74,6 +74,10 @@ async fn reason_to_skip(message: &Message, contact: &Contact) -> laravel::Result
         return Ok(Some("This contact opted out before the broadcast reached them."));
     }
 
+    if message.trigger_request_id.is_some() && !contact.subscribed {
+        return Ok(Some("This contact opted out before the message reached them."));
+    }
+
     let company = Company::find_or_fail(message.company_id).await?;
 
     Ok(company.is_suspended().then_some("This company is suspended."))
