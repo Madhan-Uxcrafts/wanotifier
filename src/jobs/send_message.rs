@@ -16,7 +16,8 @@ pub struct SendMessage {
 impl SendMessage {
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
         let mut message = self.message;
-        if message.direction != Direction::Outbound {
+        // A worker that stops halfway can leave a message that was sent on the queue...
+        if message.direction != Direction::Outbound || message.status != MessageStatus::Queued {
             return Ok(());
         }
 

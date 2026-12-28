@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::actions::inbox;
+use crate::actions::sending_limits::LimitReached;
 use crate::http::handlers::conversations;
 use crate::models::{Company, Contact, Conversation, MessageTemplate, TemplateStatus, User};
 
@@ -30,7 +31,7 @@ pub async fn store(
         Some(template_id) => {
             let template = approved_template(contact.company_id, template_id, &input.body_params).await?;
 
-            inbox::send_template(&contact, &template, input.body_params, &user).await?;
+            send_template(&contact, &template, input.body_params, &user).await?;
         }
         None => {
             let body = input.body.as_deref().map(str::trim).unwrap_or_default();
@@ -66,4 +67,18 @@ pub(super) async fn approved_template(company_id: i64, id: i64, params: &[String
     }
 
     Ok(template)
+}
+
+/// Sends the template, or shows the sending limit as a form error once it is used up.
+pub(super) async fn send_template(
+    contact: &Contact,
+    template: &MessageTemplate,
+    params: Vec<String>,
+    user: &User,
+) -> laravel::Result<()> {
+    match inbox::send_template(contact, template, params, user).await {
+        Ok(_) => Ok(()),
+        Err(error) if error.is::<LimitReached>() => invalid!(message_template_id => error.to_string()),
+        Err(error) => Err(error),
+    }
 }

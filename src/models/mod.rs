@@ -11,6 +11,7 @@ mod message;
 mod message_template;
 mod smart_segment;
 mod tag;
+mod template_send;
 mod user;
 mod whatsapp_account;
 
@@ -29,5 +30,6 @@ pub use message_template::{
 };
 pub use smart_segment::{SegmentCondition, SegmentField, SegmentGroup, SegmentOperator, SmartSegment};
 pub use tag::{TAG_COLORS, Tag, TagFactory};
+pub use template_send::TemplateSend;
 pub use user::{User, UserFactory};
 pub use whatsapp_account::{WhatsAppAccount, WhatsAppAccountFactory};

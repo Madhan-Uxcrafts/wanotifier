@@ -3,6 +3,7 @@ use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
+use crate::actions::sending_limits;
 use crate::models::{Campaign, Company, ContactList, Message, MessageStatus, MessageTemplate, SmartSegment};
 
 #[laravel::input(fills = Campaign)]
@@ -87,7 +88,7 @@ pub async fn store(company: Company, Valid(input): Valid<CampaignForm>) -> larav
     Ok(redirect!(show, &company, &campaign))
 }
 
-pub async fn show(campaign: Campaign) -> laravel::Result<Page> {
+pub async fn show(company: Company, campaign: Campaign) -> laravel::Result<Page> {
     let template = MessageTemplate::find_or_fail(campaign.message_template_id).await?;
     let lists = campaign.contact_lists().get().await?;
     let segments = campaign.smart_segments().get().await?;
@@ -115,9 +116,11 @@ pub async fn show(campaign: Campaign) -> laravel::Result<Page> {
         .get()
         .await?;
 
+    let sends_left = sending_limits::left(&company).await?;
+
     Ok(inertia::render(
         "Campaigns/Show",
-        props! { campaign, template, lists, segments, counts, messages },
+        props! { campaign, template, lists, segments, counts, messages, sends_left, daily_limit => company.daily_template_limit },
     ))
 }
 

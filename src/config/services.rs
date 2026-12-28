@@ -11,4 +11,8 @@ pub struct Sentry {
 pub struct WhatsApp {
     #[env("WHATSAPP_GRAPH_URL", default = "https://graph.facebook.com/v21.0")]
     pub graph_url: String,
+
+    /// How fast one company's broadcasts go out. Meta allows 80 messages a second for each number by default.
+    #[env("WHATSAPP_BROADCASTS_PER_SECOND", default = 10)]
+    pub broadcasts_per_second: u32,
 }
