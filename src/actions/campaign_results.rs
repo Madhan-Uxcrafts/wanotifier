@@ -31,11 +31,12 @@ pub async fn record_progress(message: &mut Message, status: MessageStatus) -> la
         .await?;
 
         if let Some(campaign) = campaign_of(message).await? {
-            outgoing_webhooks::contact_changes(
+            // Kept off the stack, which is nearly used up this deep inside a webhook...
+            Box::pin(outgoing_webhooks::contact_changes(
                 message.company_id,
                 &[message.contact_id],
                 tag_contact(&campaign, message),
-            )
+            ))
             .await?;
         }
 
@@ -65,7 +66,7 @@ pub async fn record_failure(message: &mut Message, error: Option<String>, code: 
         .await?;
 
         match &campaign {
-            Some(campaign) if wait.is_none() => settle_failure(campaign, message).await,
+            Some(campaign) if wait.is_none() => Box::pin(settle_failure(campaign, message)).await,
             _ => Ok(()),
         }
     })

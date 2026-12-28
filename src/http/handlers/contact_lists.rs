@@ -3,7 +3,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 
 use crate::http::handlers::contacts::lists_in;
-use crate::models::{Company, ContactList, SegmentField, SmartSegment};
+use crate::models::{Company, ContactList, SegmentField, Sequence, SmartSegment};
 
 #[laravel::input(fills = ContactList)]
 #[validate(authenticated)]
@@ -59,6 +59,14 @@ pub async fn destroy(company: Company, list: ContactList) -> laravel::Result<Red
         inertia::flash(
             "error",
             format!("The smart segment “{}” uses this list. Change it first.", segment.name),
+        )?;
+        return Ok(redirect!(index, &company));
+    }
+
+    if let Some(sequence) = Sequence::using(company.id, SegmentField::List, list.id).await? {
+        inertia::flash(
+            "error",
+            format!("The sequence “{}” uses this list. Change it first.", sequence.name),
         )?;
         return Ok(redirect!(index, &company));
     }

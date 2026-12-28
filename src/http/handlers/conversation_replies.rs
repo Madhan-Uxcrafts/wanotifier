@@ -4,14 +4,15 @@ use laravel::validation::invalid;
 
 use crate::actions::inbox::MissingDetail;
 use crate::actions::sending_limits::LimitReached;
-use crate::actions::{inbox, templates};
+use crate::actions::{chatbots, inbox, templates};
 use crate::http::handlers::conversations;
 use crate::models::{
-    Company, Contact, Conversation, MessageContent, MessageTemplate, TemplateStatus, TemplateValues, User,
+    Company, Contact, Conversation, ConversationPolicy, MediaFile, MediaFilePolicy, MessageContent, MessageTemplate,
+    TemplateStatus, TemplateValues, User,
 };
 
 #[laravel::input]
-#[validate(authenticated)]
+#[validate(authorize(ConversationPolicy::view, route))]
 pub struct Reply {
     /// Plain text, which is short for a text `content`.
     #[validate(max_length(4096))]
@@ -43,6 +44,7 @@ pub async fn store(
                 body_params: input.body_params,
                 button_params: input.button_params,
             };
+            ensure_can_use(&user, company.id, values.header_media_id).await?;
             let template = approved_template(contact.company_id, template_id, &values).await?;
 
             send_template(&contact, &template, values, &user).await?;
@@ -61,14 +63,33 @@ pub async fn store(
             }
 
             content.validate(company.id, field).await?;
+            ensure_can_use(&user, company.id, content.media().map(|(id, _)| id)).await?;
 
             inbox::send_content(&contact, content, Some(&*user)).await?;
         }
     }
 
-    conversation.record_outbound().await?;
+    conversation.record_reply(&user).await?;
+    chatbots::take_over(&conversation, None).await?;
 
     Ok(redirect!(conversations::show, &company, &conversation))
+}
+
+/// Sending a file shows it in the chat, so nobody may send one that they can't open.
+pub(super) async fn ensure_can_use(user: &User, company_id: i64, media_id: Option<i64>) -> laravel::Result<()> {
+    let Some(id) = media_id else {
+        return Ok(());
+    };
+    let file = MediaFile::query()
+        .filter(MediaFile::company_id.eq(company_id) & MediaFile::id.eq(id))
+        .first()
+        .await?;
+
+    match file {
+        Some(file) => user.authorize(MediaFilePolicy::view, &file).await,
+        // The checks of the content and the template explain a missing file...
+        None => Ok(()),
+    }
 }
 
 pub(super) async fn approved_template(

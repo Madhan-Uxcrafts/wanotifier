@@ -1,4 +1,5 @@
-use app::models::{Company, Contact, Role, Tag, User};
+use app::actions::contacts::{add_tags, add_to_lists};
+use app::models::{Company, Contact, ContactList, Role, Tag, User};
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -46,6 +47,27 @@ async fn contacts_can_be_tagged_and_filtered_by_tag(app: Application) -> laravel
         .assert_inertia()
         .has_count("contacts.data", 1)
         .equals("contacts.data.0.name", "Asha Rao");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_tag_or_list_can_be_added_twice_at_once(_app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
+    let contact = Contact::factory().recycle(&company).create().await?;
+    let tag = Tag::factory().recycle(&company).create().await?;
+    let list = ContactList::factory().recycle(&company).create().await?;
+
+    let (contacts, tags, lists) = ([contact.id], [tag.id], [list.id]);
+    let (first, second) = tokio::join!(add_tags(&contacts, &tags), add_tags(&contacts, &tags));
+    first?;
+    second?;
+    let (first, second) = tokio::join!(add_to_lists(&contacts, &lists), add_to_lists(&contacts, &lists));
+    first?;
+    second?;
+
+    assert_eq!(contact.tags().count().await?, 1);
+    assert_eq!(contact.contact_lists().count().await?, 1);
 
     Ok(())
 }

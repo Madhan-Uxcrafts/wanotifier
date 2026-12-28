@@ -3,16 +3,17 @@ use laravel::model::update;
 use laravel::prelude::*;
 use laravel::queue::{Attempt, Queueable, job};
 
+use crate::actions::automations;
 use crate::actions::campaign_results::{is_temporary, record_failure, record_progress};
-use crate::actions::media;
+use crate::actions::{media, sequences};
 use crate::models::{
-    Company, Contact, Direction, Message, MessageContent, MessageStatus, MessageTemplate, WhatsAppAccount,
+    AutoReplyRun, Company, Contact, Direction, Message, MessageContent, MessageStatus, MessageTemplate, WhatsAppAccount,
 };
 use crate::services::whatsapp::{self, WhatsAppError};
 
 const TRIES: u32 = 3;
 
-/// Delivers one outbound message (a broadcast, an inbox reply, or an auto-reply) through the WhatsApp Cloud API.
+/// Delivers one outbound message (a broadcast, an inbox reply, or an automatic answer) through the WhatsApp Cloud API.
 #[derive(Queueable)]
 pub struct SendMessage {
     pub message: Message,
@@ -89,7 +90,28 @@ async fn reason_to_skip(message: &Message, contact: &Contact) -> laravel::Result
         ));
     }
 
-    if message.trigger_request_id.is_some() && !contact.subscribed {
+    if (message.trigger_request_id.is_some() || message.sequence_step_id.is_some()) && !contact.subscribed {
+        return Ok(Some("This contact opted out before the message reached them."));
+    }
+    if message.sequence_step_id.is_some() && Box::pin(sequences::has_left(message)).await? {
+        return Ok(Some("This contact left the sequence before the message reached them."));
+    }
+
+    if let Some(reason) = automations::reason_to_skip(message, contact).await? {
+        return Ok(Some(reason));
+    }
+
+    if !contact.subscribed
+        && AutoReplyRun::query()
+            .filter(AutoReplyRun::message_id.eq(message.id))
+            .exists()
+            .await?
+    {
+        return Ok(Some("This contact opted out before the message reached them."));
+    }
+
+    let is_from_bot = message.chatbot_session_id.is_some() && message.message_template_id.is_some();
+    if is_from_bot && !contact.subscribed {
         return Ok(Some("This contact opted out before the message reached them."));
     }
 

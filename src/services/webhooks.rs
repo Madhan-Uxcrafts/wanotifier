@@ -4,6 +4,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use hmac::{Hmac, KeyInit, Mac};
 use laravel::http::client::{self, reqwest};
 use laravel::prelude::*;
+use laravel::time::Span;
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use sha2::Sha256;
@@ -74,10 +75,15 @@ pub async fn send(delivery: Delivery<'_>) -> laravel::Result<u16> {
 
 /// Starts a request that only reaches public addresses, and gives up after ten seconds.
 pub fn post(url: &str) -> client::PendingRequest {
-    client::post(url)
+    guarded(client::post(url), 10.seconds())
+}
+
+/// Lets a request reach only public addresses, and gives up after `limit`. Check the URL with `url_error` as well.
+pub fn guarded(request: client::PendingRequest, limit: Span) -> client::PendingRequest {
+    request
         .redact_url()
-        .timeout(10.seconds())
-        .total_timeout(10.seconds())
+        .timeout(limit)
+        .total_timeout(limit)
         .configure_transport(|transport| {
             transport
                 .redirect(reqwest::redirect::Policy::none())

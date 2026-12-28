@@ -28,11 +28,7 @@ pub async fn left(company: &Company) -> laravel::Result<i64> {
 /// Takes the messages out of the company's allowance, or fails with `LimitReached`, and returns the locked company.
 /// Call it in a transaction, so that two sends at once can't both use the same allowance.
 pub async fn reserve(company_id: i64, messages: i64) -> laravel::Result<Company> {
-    let company = Company::query()
-        .filter(Company::id.eq(company_id))
-        .lock_for_update()
-        .first_or_fail()
-        .await?;
+    let company = Company::lock(company_id).await?;
     let left = left(&company).await?;
 
     if messages > left {

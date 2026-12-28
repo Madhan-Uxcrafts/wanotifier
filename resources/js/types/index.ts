@@ -57,6 +57,7 @@ export interface Contact {
     tags?: Tag[];
     custom_attributes?: ContactAttribute[];
     latest_message?: Message | null;
+    messages?: Message[];
 }
 
 export type TemplateCategory = 'marketing' | 'utility' | 'authentication';
@@ -97,6 +98,8 @@ export interface Message {
     received: ReceivedContent | null;
     template_header_media_id: number | null;
     campaign_id: number | null;
+    chatbot_session_id: number | null;
+    sequence_step_id: number | null;
     status: MessageStatus;
     error: string | null;
     attempts: number;
@@ -196,12 +199,75 @@ export interface Conversation {
     id: number;
     contact_id: number;
     assigned_user_id: number | null;
+    assigned_team_id: number | null;
     status: ConversationStatus;
     unread: boolean;
     last_message_at: string;
     last_inbound_at: string | null;
+    bots_paused_at: string | null;
     contact?: Contact;
     assigned_user?: User | null;
+    assigned_team?: Team | null;
+}
+
+export interface Team {
+    id: number;
+    name: string;
+    users?: User[];
+    users_count?: number;
+}
+
+/** One change of who handles a chat. */
+export interface ConversationAssignment {
+    id: number;
+    automatic: boolean;
+    created_at: string;
+    user: User | null;
+    from_user: User | null;
+    to_user: User | null;
+    from_team: Team | null;
+    to_team: Team | null;
+}
+
+/** What a chat shows between its messages, such as "Priya gave this chat to Ravi". */
+export function describeAssignment(change: ConversationAssignment): string {
+    const { user, from_user, to_user, from_team, to_team } = change;
+    const team = to_team && to_team.id !== from_team?.id ? to_team.name : null;
+    const person = to_user && to_user.id !== from_user?.id ? to_user : null;
+
+    if (person) {
+        const from = team ? ` in ${team}` : '';
+        if (change.automatic) {
+            return `Given to ${person.name}${from} automatically`;
+        }
+        return person.id === user?.id
+            ? `${person.name} took this chat${from}`
+            : `${user?.name ?? 'Someone'} gave this chat to ${person.name}${from}`;
+    }
+
+    const what = team
+        ? `gave this chat to the ${team} team`
+        : from_user && !to_user
+          ? `took this chat off ${from_user.id === user?.id ? 'their own list' : from_user.name}`
+          : 'took this chat off its team';
+
+    return change.automatic ? `Automatically ${what}` : `${user?.name ?? 'Someone'} ${what}`;
+}
+
+export function formatDuration(seconds: number | null): string {
+    if (seconds === null) {
+        return '—';
+    }
+    if (seconds < 60) {
+        return `${seconds} s`;
+    }
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) {
+        return `${minutes} min`;
+    }
+    const hours = Math.floor(minutes / 60);
+
+    return hours < 48 ? `${hours} h ${minutes % 60} min` : `${Math.round(hours / 24)} days`;
 }
 
 export type MatchType = 'exact' | 'contains';

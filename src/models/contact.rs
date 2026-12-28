@@ -4,7 +4,7 @@ use laravel::db::Condition;
 use laravel::model::{BelongsTo, BelongsToMany, Faker, HasMany, HasOne, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::{Company, ContactAttribute, ContactList, Conversation, Message, Tag};
+use crate::models::{Company, ContactAttribute, ContactList, Conversation, Message, SequenceEnrollment, Tag};
 
 #[model]
 pub struct Contact {
@@ -36,6 +36,8 @@ pub struct Contact {
     pub conversation: HasOne<Option<Conversation>>,
     #[has_many]
     pub messages: HasMany<Message>,
+    #[has_many]
+    pub sequence_enrollments: HasMany<SequenceEnrollment>,
     #[has_one(latest_of_many)]
     pub latest_message: HasOne<Option<Message>>,
 }
@@ -73,14 +75,7 @@ impl Contact {
     /// custom attribute. In `{city|your city}`, contacts without a city get the words after the bar.
     /// Load `custom_attributes` first.
     pub fn personalize(&self, text: &str) -> String {
-        placeholders(text)
-            .map(|part| match part {
-                Part::Text(text) => text.to_owned(),
-                Part::Detail { name, fallback } => self
-                    .detail(name)
-                    .unwrap_or_else(|| fallback.unwrap_or_default().to_owned()),
-            })
-            .collect()
+        fill_in(text, |name| self.detail(name))
     }
 
     pub fn personalize_all(&self, texts: &[String]) -> Vec<String> {
@@ -125,6 +120,16 @@ impl Contact {
     }
 }
 
+/// Replaces each `{detail}` and `{detail|fallback}` of the text with what `detail` returns for its name.
+pub(super) fn fill_in(text: &str, detail: impl Fn(&str) -> Option<String>) -> String {
+    placeholders(text)
+        .map(|part| match part {
+            Part::Text(text) => text.to_owned(),
+            Part::Detail { name, fallback } => detail(name).unwrap_or_else(|| fallback.unwrap_or_default().to_owned()),
+        })
+        .collect()
+}
+
 enum Part<'a> {
     Text(&'a str),
     Detail { name: &'a str, fallback: Option<&'a str> },
@@ -160,7 +165,7 @@ fn placeholders(mut text: &str) -> impl Iterator<Item = Part<'_>> {
     })
 }
 
-fn required_details(text: &str) -> impl Iterator<Item = &str> {
+pub(super) fn required_details(text: &str) -> impl Iterator<Item = &str> {
     placeholders(text).filter_map(|part| match part {
         Part::Detail { name, fallback: None } => Some(name),
         _ => None,

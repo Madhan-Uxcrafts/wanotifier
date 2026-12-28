@@ -88,14 +88,14 @@ async fn sync(contact: &Contact, details: &ContactDetails) -> laravel::Result<()
         }
 
         if details.replace {
-            contact.contact_lists().sync(&ids).await?;
+            set_lists(contact, &ids).await?;
         } else {
-            contact.contact_lists().attach_missing(&ids).await?;
+            add_to_lists(&[contact.id], &ids).await?;
         }
     }
     if !contact.contact_lists().exists().await? {
         let list = ContactList::default_for(contact.company_id).await?;
-        contact.contact_lists().attach_missing(&list).await?;
+        add_to_lists(&[contact.id], &[list.id]).await?;
     }
 
     if let Some(names) = &details.tags {
@@ -105,9 +105,9 @@ async fn sync(contact: &Contact, details: &ContactDetails) -> laravel::Result<()
         }
 
         if details.replace {
-            contact.tags().sync(&ids).await?;
+            set_tags(contact, &ids).await?;
         } else {
-            contact.tags().attach_missing(&ids).await?;
+            add_tags(&[contact.id], &ids).await?;
         }
     }
 
@@ -129,6 +129,58 @@ async fn sync(contact: &Contact, details: &ContactDetails) -> laravel::Result<()
             }
         }
     }
+
+    Ok(())
+}
+
+/// Tags the contacts. Unlike `attach_missing`, it doesn't fail when another request adds the same tag at the same time.
+pub async fn add_tags(contact_ids: &[i64], tag_ids: &[i64]) -> laravel::Result<()> {
+    let contact_ids = in_order(contact_ids);
+    for tag_id in in_order(tag_ids) {
+        let rows: Vec<_> = contact_ids
+            .iter()
+            .map(|contact_id| db::values! { contact_id: *contact_id, tag_id: tag_id })
+            .collect();
+        db::table("contact_tag").insert_or_ignore(rows).await?;
+    }
+
+    Ok(())
+}
+
+/// Adds the contacts to the lists, like `add_tags`.
+pub async fn add_to_lists(contact_ids: &[i64], list_ids: &[i64]) -> laravel::Result<()> {
+    let contact_ids = in_order(contact_ids);
+    for list_id in in_order(list_ids) {
+        let rows: Vec<_> = contact_ids
+            .iter()
+            .map(|contact_id| db::values! { contact_id: *contact_id, contact_list_id: list_id })
+            .collect();
+        db::table("contact_contact_list").insert_or_ignore(rows).await?;
+    }
+
+    Ok(())
+}
+
+/// Two requests that add the same rows in a different order would wait for each other forever.
+fn in_order(ids: &[i64]) -> Vec<i64> {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+
+    ids
+}
+
+/// Leaves the contact with only these tags.
+pub async fn set_tags(contact: &Contact, tag_ids: &[i64]) -> laravel::Result<()> {
+    add_tags(&[contact.id], tag_ids).await?;
+    contact.tags().sync(tag_ids).await?;
+
+    Ok(())
+}
+
+/// Leaves the contact in only these lists.
+pub async fn set_lists(contact: &Contact, list_ids: &[i64]) -> laravel::Result<()> {
+    add_to_lists(&[contact.id], list_ids).await?;
+    contact.contact_lists().sync(list_ids).await?;
 
     Ok(())
 }

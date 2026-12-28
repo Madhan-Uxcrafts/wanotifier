@@ -10,12 +10,16 @@ import AppLayout from '@/layouts/AppLayout';
 import {
     type Contact,
     type Conversation,
+    type ConversationAssignment,
     type Message,
     type MessageTemplate,
     type SharedProps,
     type Tag,
+    type Team,
     type User,
+    describeAssignment,
     formatDate,
+    formatTime,
 } from '@/types';
 import {
     type MediaFile,
@@ -31,11 +35,14 @@ interface Props {
     contact: Contact;
     tags: Tag[];
     messages: Message[];
+    assignments: ConversationAssignment[];
     media: MediaFile[];
     quick_replies: QuickReply[];
     templates: MessageTemplate[];
     users: User[];
+    teams: Team[];
     can_send_text: boolean;
+    answering_bot: string | null;
 }
 
 export default function Show({
@@ -43,29 +50,45 @@ export default function Show({
     contact,
     tags,
     messages,
+    assignments,
     media,
     quick_replies,
     templates,
     users,
+    teams,
     can_send_text,
+    answering_bot,
 }: Props) {
     const { path } = useCompany();
     const { auth } = usePage<SharedProps>().props;
     const [mode, setMode] = useState<'text' | 'template'>(can_send_text ? 'text' : 'template');
     const thread = useRef<HTMLDivElement>(null);
 
-    usePoll(5_000, { only: ['conversation', 'messages', 'media', 'can_send_text', 'unreadConversations'] });
+    usePoll(5_000, {
+        only: [
+            'conversation',
+            'messages',
+            'assignments',
+            'media',
+            'can_send_text',
+            'answering_bot',
+            'unreadConversations',
+        ],
+    });
 
     useEffect(() => {
         thread.current?.scrollTo({ top: thread.current.scrollHeight });
     }, [messages.length]);
 
-    function updateConversation(changes: Partial<Pick<Conversation, 'status' | 'assigned_user_id'>>) {
+    function updateConversation(
+        changes: Partial<Pick<Conversation, 'status' | 'assigned_user_id' | 'assigned_team_id'>>,
+    ) {
         router.put(
             path(`/conversations/${conversation.id}`),
             {
                 status: conversation.status,
                 assigned_user_id: conversation.assigned_user_id,
+                assigned_team_id: conversation.assigned_team_id,
                 ...changes,
             },
             { preserveScroll: true },
@@ -92,15 +115,26 @@ export default function Show({
         >
             <div className="grid gap-6 lg:grid-cols-3">
                 <section className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs lg:col-span-2">
+                    <BotNotice conversation={conversation} bot={answering_bot} />
                     <div ref={thread} className="h-[28rem] space-y-2 overflow-y-auto bg-[#efeae2] p-4">
                         {messages.length === 0 && (
                             <p className="py-12 text-center text-sm text-slate-500">
                                 No messages yet. Send an approved template to start the conversation.
                             </p>
                         )}
-                        {messages.map((message) => (
-                            <Bubble key={message.id} message={message} media={media} />
-                        ))}
+                        {timeline(messages, assignments).map((item) =>
+                            'direction' in item ? (
+                                <Bubble key={`message-${item.id}`} message={item} media={media} />
+                            ) : (
+                                <p
+                                    key={`assignment-${item.id}`}
+                                    title={formatDate(item.created_at)}
+                                    className="py-1 text-center text-xs text-slate-600"
+                                >
+                                    {describeAssignment(item)}, {formatTime(item.created_at)}
+                                </p>
+                            ),
+                        )}
                     </div>
 
                     <div className="border-t border-slate-200 p-4">
@@ -170,6 +204,27 @@ export default function Show({
                     </Card>
 
                     <Card title="Assignment">
+                        {teams.length > 0 && (
+                            <div className="mb-3">
+                                <Field label="Team">
+                                    <Select
+                                        value={conversation.assigned_team_id ?? ''}
+                                        onChange={(event) =>
+                                            updateConversation({
+                                                assigned_team_id: Number(event.target.value) || null,
+                                            })
+                                        }
+                                    >
+                                        <option value="">No team</option>
+                                        {teams.map((team) => (
+                                            <option key={team.id} value={team.id}>
+                                                {team.name}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                </Field>
+                            </div>
+                        )}
                         <Field label="Handled by">
                             <Select
                                 value={conversation.assigned_user_id ?? ''}
@@ -202,6 +257,57 @@ export default function Show({
     );
 }
 
+/** The messages with the changes of who handles the chat between them. `messages` may leave out the oldest. */
+function timeline(messages: Message[], assignments: ConversationAssignment[]): (Message | ConversationAssignment)[] {
+    const start = messages.length > 0 ? messages[0].created_at : '';
+    const changes = assignments.filter((change) => messages.length < 200 || change.created_at >= start);
+
+    return [...messages, ...changes.reverse()].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+}
+
+/** Says that a chatbot is talking to the contact, or that it stays out of this conversation. */
+function BotNotice({ conversation, bot }: { conversation: Conversation; bot: string | null }) {
+    const { path } = useCompany();
+    const url = path(`/conversations/${conversation.id}/takeover`);
+
+    if (!bot && !conversation.bots_paused_at) {
+        return null;
+    }
+
+    return (
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-sky-50 px-4 py-2 text-sm text-sky-900">
+            <p>
+                {bot
+                    ? `The chatbot “${bot}” is handling this chat.`
+                    : 'Chatbots stay out of this chat until it is closed.'}
+            </p>
+            <button
+                onClick={() =>
+                    bot ? router.post(url, {}, { preserveScroll: true }) : router.delete(url, { preserveScroll: true })
+                }
+                className="shrink-0 font-medium underline"
+            >
+                {bot ? 'Take over' : 'Let chatbots answer'}
+            </button>
+        </div>
+    );
+}
+
+function sender(message: Message): string {
+    if (message.user) {
+        return message.user.name;
+    }
+    if (message.chatbot_session_id) {
+        return 'Chatbot';
+    }
+
+    if (message.sequence_step_id) {
+        return 'Sequence';
+    }
+
+    return message.campaign_id ? 'Broadcast' : 'Auto-reply';
+}
+
 function Bubble({ message, media }: { message: Message; media: MediaFile[] }) {
     const outbound = message.direction === 'outbound';
 
@@ -212,11 +318,7 @@ function Bubble({ message, media }: { message: Message; media: MediaFile[] }) {
             >
                 <BubbleContent message={message} media={media} />
                 <p className="mt-1 flex items-center justify-end gap-2 text-[11px] text-slate-500">
-                    {outbound && (
-                        <span>
-                            {message.user ? message.user.name : message.campaign_id ? 'Broadcast' : 'Auto-reply'}
-                        </span>
-                    )}
+                    {outbound && <span>{sender(message)}</span>}
                     <span title={formatDate(message.created_at)}>
                         {new Date(message.created_at).toLocaleString([], {
                             day: 'numeric',

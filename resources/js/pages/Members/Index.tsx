@@ -9,7 +9,17 @@ import type { Role, SharedProps, User } from '@/types';
 
 interface Member extends User {
     role: Role;
+    chat_access: ChatAccess;
+    open_chats: number;
 }
+
+type ChatAccess = 'all' | 'teams' | 'own';
+
+const chatAccess: Record<ChatAccess, string> = {
+    all: 'All chats',
+    teams: "Their teams' and their own",
+    own: 'Only their own',
+};
 
 interface Invitation {
     id: number;
@@ -30,14 +40,10 @@ export default function Index({ members, invitations }: { members: Member[]; inv
     const [inviting, setInviting] = useState(false);
     const roles: Role[] = company.is_owner ? ['owner', 'admin', 'agent'] : ['admin', 'agent'];
 
-    function changeRole(member: Member, role: string) {
-        router.put(path(`/members/${member.id}`), { role }, { preserveScroll: true });
-    }
+    const [removing, setRemoving] = useState<Member | null>(null);
 
-    function remove(member: Member) {
-        if (confirm(`Remove ${member.name} from ${company.name}? They lose access right away.`)) {
-            router.delete(path(`/members/${member.id}`), { preserveScroll: true });
-        }
+    function change(member: Member, changes: { role?: string; chat_access?: string }) {
+        router.put(path(`/members/${member.id}`), { role: member.role, ...changes }, { preserveScroll: true });
     }
 
     function cancel(invitation: Invitation) {
@@ -47,7 +53,7 @@ export default function Index({ members, invitations }: { members: Member[]; inv
     }
 
     return (
-        <AppLayout title="Team" actions={<Button onClick={() => setInviting(true)}>Invite someone</Button>}>
+        <AppLayout title="People" actions={<Button onClick={() => setInviting(true)}>Invite someone</Button>}>
             <LocalTable
                 rows={members}
                 searchBy={(member) => `${member.name} ${member.email}`}
@@ -63,7 +69,7 @@ export default function Index({ members, invitations }: { members: Member[]; inv
                                 <Select
                                     aria-label={`Role of ${member.name}`}
                                     value={member.role}
-                                    onChange={(event) => changeRole(member, event.target.value)}
+                                    onChange={(event) => change(member, { role: event.target.value })}
                                     className="w-32 capitalize"
                                 >
                                     {roles.map((role) => (
@@ -76,13 +82,38 @@ export default function Index({ members, invitations }: { members: Member[]; inv
                                 <span className="capitalize">{member.role}</span>
                             ),
                     },
+                    {
+                        label: 'Chats they see',
+                        render: (member) =>
+                            member.role === 'agent' && member.id !== auth.user?.id ? (
+                                <Select
+                                    aria-label={`Chats that ${member.name} sees`}
+                                    value={member.chat_access}
+                                    onChange={(event) => change(member, { chat_access: event.target.value })}
+                                    className="w-56"
+                                >
+                                    {Object.entries(chatAccess).map(([value, label]) => (
+                                        <option key={value} value={value}>
+                                            {label}
+                                        </option>
+                                    ))}
+                                </Select>
+                            ) : (
+                                chatAccess.all
+                            ),
+                    },
+                    {
+                        label: 'Open chats',
+                        sortBy: (member) => member.open_chats,
+                        render: (member) => member.open_chats.toLocaleString(),
+                    },
                 ]}
                 actions={(member) =>
                     member.id === auth.user?.id ? (
                         <span className="text-slate-400">You</span>
                     ) : (
                         roles.includes(member.role) && (
-                            <button onClick={() => remove(member)} className="text-rose-600 hover:underline">
+                            <button onClick={() => setRemoving(member)} className="text-rose-600 hover:underline">
                                 Remove
                             </button>
                         )
@@ -118,8 +149,57 @@ export default function Index({ members, invitations }: { members: Member[]; inv
                 </Card>
             )}
 
+            {removing && (
+                <RemoveDialog
+                    member={removing}
+                    others={members.filter((member) => member.id !== removing.id)}
+                    onClose={() => setRemoving(null)}
+                />
+            )}
             {inviting && <InviteDialog roles={roles} onClose={() => setInviting(false)} />}
         </AppLayout>
+    );
+}
+
+function RemoveDialog({ member, others, onClose }: { member: Member; others: Member[]; onClose: () => void }) {
+    const { company, path } = useCompany();
+    const { data, setData, delete: destroy, processing, errors } = useForm({ new_assignee_id: null as number | null });
+
+    function submit(event: FormEvent) {
+        event.preventDefault();
+        destroy(path(`/members/${member.id}`), { preserveScroll: true, onSuccess: onClose });
+    }
+
+    return (
+        <Dialog title={`Remove ${member.name}`} onClose={onClose}>
+            <form onSubmit={submit} className="space-y-5">
+                <p className="text-sm text-slate-600">
+                    {member.name} loses access to {company.name} right away and has{' '}
+                    {member.open_chats === 1 ? '1 open chat' : `${member.open_chats} open chats`}.
+                </p>
+                <Field label="What happens to their open chats" error={errors.new_assignee_id}>
+                    <Select
+                        value={data.new_assignee_id ?? ''}
+                        onChange={(event) => setData('new_assignee_id', Number(event.target.value) || null)}
+                    >
+                        <option value="">Leave them unassigned</option>
+                        {others.map((other) => (
+                            <option key={other.id} value={other.id}>
+                                Give them to {other.name}
+                            </option>
+                        ))}
+                    </Select>
+                </Field>
+                <div className="flex justify-end gap-2">
+                    <Button type="button" variant="secondary" onClick={onClose}>
+                        Keep {member.name}
+                    </Button>
+                    <Button type="submit" variant="danger" disabled={processing}>
+                        Remove
+                    </Button>
+                </div>
+            </form>
+        </Dialog>
     );
 }
 

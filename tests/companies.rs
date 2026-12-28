@@ -373,7 +373,7 @@ async fn totals_only_count_the_companys_own_records(app: Application) -> laravel
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("counts", json!({ "open": 0, "mine": 0, "unread": 0 }));
+        .equals("counts", json!({ "open": 0, "mine": 0, "unassigned": 0, "unread": 0 }));
 
     Ok(())
 }

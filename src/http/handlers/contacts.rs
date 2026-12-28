@@ -6,7 +6,7 @@ use laravel::prelude::*;
 use laravel::storage;
 use laravel::validation::invalid;
 
-use crate::actions::outgoing_webhooks;
+use crate::actions::{contacts, outgoing_webhooks};
 use crate::models::{Company, Contact, ContactAttribute, ContactList, MessageTemplate, Tag};
 
 #[laravel::query]
@@ -260,8 +260,8 @@ async fn sync_details(contact: &Contact, input: &ContactForm) -> laravel::Result
         list_ids.push(ContactList::default_for(contact.company_id).await?.id);
     }
 
-    contact.contact_lists().sync(&list_ids).await?;
-    contact.tags().sync(&input.tag_ids).await?;
+    contacts::set_lists(contact, &list_ids).await?;
+    contacts::set_tags(contact, &input.tag_ids).await?;
 
     contact.custom_attributes().delete().await?;
     for attribute in &input.attributes {

@@ -1,3 +1,6 @@
+use std::pin::Pin;
+
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str;
@@ -5,6 +8,7 @@ use laravel::time::Span;
 use serde::Serialize;
 use serde_json::json;
 
+use crate::actions::sequences;
 use crate::http::resources::{ContactResource, MessageResource};
 use crate::jobs::DeliverWebhook;
 use crate::models::{Company, Contact, DeliveryStatus, Message, Webhook, WebhookDelivery, WebhookEvent};
@@ -21,43 +25,57 @@ pub async fn message_status(message: &Message) -> laravel::Result<()> {
     announce_message(message, WebhookEvent::MessageStatus).await
 }
 
-/// Call it once the contact has its lists, tags and attributes. Imports don't.
+/// Announces a new contact, and lets it join sequences. Call it once the contact has its lists, tags and attributes.
+/// Imports use `sequences::import` instead, which announces nothing.
 pub async fn contact_created(contact: &Contact) -> laravel::Result<()> {
     let webhooks = listening(contact.company_id, WebhookEvent::ContactCreated).await?;
-    if webhooks.is_empty() {
+    let sequences = Box::pin(sequences::affected(contact.company_id)).await?;
+    if webhooks.is_empty() && sequences.is_empty() {
         return Ok(());
     }
 
     let contact = ContactResource::find(contact.id).await?;
 
-    queue(&webhooks, WebhookEvent::ContactCreated, &json!({ "contact": contact })).await
+    queue(&webhooks, WebhookEvent::ContactCreated, &json!({ "contact": contact })).await?;
+    Box::pin(sequences::react(&sequences, &[], &[contact])).await
 }
 
-/// Runs `change`, and announces each of the contacts it made a difference to.
-pub async fn contact_changes<T>(
+/// Runs `change`, announces each of the contacts it made a difference to, and lets them join and leave sequences.
+/// It is boxed as its callers are already deep inside other futures, which together would overflow the stack.
+pub fn contact_changes<'a, T: Send + 'a>(
     company_id: i64,
-    ids: &[i64],
-    change: impl Future<Output = laravel::Result<T>>,
-) -> laravel::Result<T> {
-    let webhooks = listening(company_id, WebhookEvent::ContactUpdated).await?;
-    if webhooks.is_empty() {
-        return change.await;
-    }
+    ids: &'a [i64],
+    change: impl Future<Output = laravel::Result<T>> + Send + 'a,
+) -> Pin<Box<dyn Future<Output = laravel::Result<T>> + Send + 'a>> {
+    let change = Box::pin(change);
 
-    let before = ContactResource::find_many(ids).await?;
-    let result = change.await?;
-    let after = ContactResource::find_many(ids).await?;
-
-    for contact in after {
-        let changed = before
-            .binary_search_by_key(&contact.id, |before| before.id)
-            .is_ok_and(|index| contact.differs_from(&before[index]));
-        if changed {
-            queue(&webhooks, WebhookEvent::ContactUpdated, &json!({ "contact": contact })).await?;
+    Box::pin(async move {
+        let webhooks = listening(company_id, WebhookEvent::ContactUpdated).await?;
+        let sequences = sequences::affected(company_id).await?;
+        if webhooks.is_empty() && sequences.is_empty() {
+            return change.await;
         }
-    }
 
-    Ok(result)
+        db::transaction(async |_| {
+            let mut before = ContactResource::find_many(ids).await?;
+            before.sort_unstable_by_key(|contact| contact.id);
+            let result = change.await?;
+            let after = ContactResource::find_many(ids).await?;
+
+            for contact in &after {
+                let changed = before
+                    .binary_search_by_key(&contact.id, |before| before.id)
+                    .is_ok_and(|index| contact.differs_from(&before[index]));
+                if changed {
+                    queue(&webhooks, WebhookEvent::ContactUpdated, &json!({ "contact": contact })).await?;
+                }
+            }
+            Box::pin(sequences::react(&sequences, &before, &after)).await?;
+
+            Ok(result)
+        })
+        .await
+    })
 }
 
 /// Makes one attempt, and returns how long to wait before the next one if there should be one.

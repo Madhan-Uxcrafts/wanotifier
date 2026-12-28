@@ -4,7 +4,7 @@ use laravel::mail::Address;
 use laravel::model::{BelongsToMany, Faker, IntoCreate, create, factory, joined, model};
 use laravel::time::Timestamp;
 
-use crate::models::{Company, CompanyStatus, Membership, Role};
+use crate::models::{ChatAccess, Company, CompanyStatus, Membership, Role};
 
 #[model]
 #[derive(Authenticatable, MustVerifyEmail)]
@@ -45,6 +45,13 @@ impl User {
 
         Ok(company.map(|company| company.join.role))
     }
+
+    /// Which of the company's chats the user may see, or `None` for someone who isn't a member.
+    pub async fn chat_access_in(&self, company_id: i64) -> laravel::Result<Option<ChatAccess>> {
+        let company = self.companies().joined().find(company_id).await?;
+
+        Ok(company.map(|company| company.join.visible_chats()))
+    }
 }
 
 impl From<&User> for Address {
@@ -73,6 +80,21 @@ impl UserFactory {
             user.companies()
                 .attach((company_id, joined!(Membership { role })))
                 .await?;
+
+            Ok(())
+        })
+    }
+
+    /// An agent who may see only some of the company's chats.
+    pub fn agent_with(self, company: &Company, chat_access: ChatAccess) -> Self {
+        let company_id = company.id;
+
+        self.after_creating(move |user| async move {
+            let membership = joined!(Membership {
+                role: Role::Agent,
+                chat_access
+            });
+            user.companies().attach((company_id, membership)).await?;
 
             Ok(())
         })

@@ -1,13 +1,16 @@
 use laravel::db;
 use laravel::model::{FoundOrCreated, create, update};
+use laravel::time::Timestamp;
 use serde::Deserialize;
 
+use crate::actions::automations::{self, Command};
 use crate::actions::inbox::MissingDetail;
+use crate::actions::reports::prices::calling_code;
 use crate::actions::sending_limits::LimitReached;
-use crate::actions::{campaign_results, inbox, outgoing_webhooks, templates};
+use crate::actions::{campaign_results, chatbots, inbox, outgoing_webhooks, sequences, templates};
 use crate::jobs::DownloadMedia;
 use crate::models::{
-    AutoReply, AutoReplyRun, Company, Contact, ContactCard, Conversation, Direction, MediaKind, Message, MessageStatus,
+    AutoReply, AutoReplyRun, Company, Contact, ContactCard, Direction, MediaKind, Message, MessageStatus,
     MessageTemplate, ReceivedContent, TemplateStatus, TemplateValues, WhatsAppAccount,
 };
 
@@ -217,8 +220,38 @@ pub struct Text {
 pub struct Status {
     pub id: String,
     pub status: String,
+    /// When it happened, in Unix seconds.
+    pub timestamp: Option<String>,
+    pub pricing: Option<Pricing>,
     #[serde(default)]
     pub errors: Vec<StatusError>,
+}
+
+impl Status {
+    fn happened_at(&self) -> Timestamp {
+        self.timestamp
+            .as_ref()
+            .and_then(|seconds| seconds.parse().ok())
+            .and_then(|seconds| Timestamp::from_second(seconds).ok())
+            .unwrap_or_else(|| laravel::now().timestamp())
+    }
+}
+
+/// How Meta charges for a message. It comes with the delivered or the read update, and never says how much.
+#[derive(Debug, Deserialize)]
+pub struct Pricing {
+    pub billable: Option<bool>,
+    pub pricing_model: Option<String>,
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub category: Option<String>,
+}
+
+impl Pricing {
+    /// Meta is replacing `billable` with `type`, where everything but `regular` is free.
+    fn is_billable(&self) -> Option<bool> {
+        self.kind.as_ref().map(|kind| kind == "regular").or(self.billable)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -235,9 +268,6 @@ pub struct TemplateStatusValue {
     pub reason: Option<String>,
 }
 
-const OPT_OUT_WORDS: [&str; 3] = ["STOP", "UNSUBSCRIBE", "STOP ALL"];
-const OPT_IN_WORD: &str = "START";
-
 /// Records what Meta reported about one company's account.
 ///
 /// Each company signs with its own app secret, so a valid signature doesn't prove the payload is about its own number.
@@ -252,12 +282,19 @@ pub async fn record(account: &WhatsAppAccount, notification: Notification) -> la
     for change in changes {
         match change {
             Change::Messages(value) if value.metadata.phone_number_id == account.phone_number_id => {
+                // Boxed, because together these are too large for the stack of a debug build...
                 for status in &value.statuses {
-                    record_status(account.company_id, status).await?;
+                    Box::pin(record_status(account.company_id, status)).await?;
                 }
 
                 for incoming in &value.messages {
-                    record_incoming(account.company_id, incoming, &value.contacts).await?;
+                    // One transaction, so that a message is never saved without the chatbot that answers it...
+                    let phone = Contact::normalize_phone(&incoming.from);
+                    Box::pin(db::transaction_with_attempts(3, async |_| {
+                        chatbots::hold_conversation(account.company_id, &phone).await?;
+                        Box::pin(record_incoming(account.company_id, incoming, &value.contacts)).await
+                    }))
+                    .await?;
                 }
             }
             Change::MessageTemplateStatusUpdate(value) => record_template_status(account.company_id, value).await?,
@@ -287,6 +324,8 @@ async fn record_status(company_id: i64, status: &Status) -> laravel::Result<()> 
             return Ok(());
         };
 
+        Box::pin(save_details(&mut message, next, status)).await?;
+
         // Meta doesn't guarantee order, so a late "delivered" must not overwrite "read". It also repeats itself...
         if message.status == next || next != MessageStatus::Failed && rank(next) <= rank(message.status) {
             return Ok(());
@@ -296,12 +335,43 @@ async fn record_status(company_id: i64, status: &Status) -> laravel::Result<()> 
             let error = status.errors.first();
             let reason = error.map(|error| error.title.clone());
 
-            return campaign_results::record_failure(&mut message, reason, error.and_then(|error| error.code)).await;
+            let code = error.and_then(|error| error.code);
+
+            return Box::pin(campaign_results::record_failure(&mut message, reason, code)).await;
         }
 
-        campaign_results::record_progress(&mut message, next).await
+        Box::pin(campaign_results::record_progress(&mut message, next)).await
     })
     .await
+}
+
+/// Saves when the update happened and how Meta charges for the message, which matters even when the update is late.
+async fn save_details(message: &mut Message, next: MessageStatus, status: &Status) -> laravel::Result<()> {
+    let happened_at = Some(status.happened_at());
+    let at = |is_next: bool, saved: Option<Timestamp>| saved.or(happened_at.filter(|_| is_next));
+
+    update!(message {
+        sent_at: at(next == MessageStatus::Sent, message.sent_at),
+        delivered_at: at(next == MessageStatus::Delivered, message.delivered_at),
+        read_at: at(next == MessageStatus::Read, message.read_at),
+    })
+    .await?;
+
+    let Some(pricing) = status.pricing.as_ref().filter(|_| message.pricing_category.is_none()) else {
+        return Ok(());
+    };
+    let contact = Contact::find_or_fail(message.contact_id).await?;
+
+    update!(message {
+        calling_code: calling_code(&contact.phone),
+        billable: pricing.is_billable(),
+        pricing_category: pricing.category.as_ref().map(|category| category.replace('-', "_")),
+        pricing_type: pricing.kind.clone(),
+        pricing_model: pricing.pricing_model.clone(),
+    })
+    .await?;
+
+    Ok(())
 }
 
 async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profile]) -> laravel::Result<()> {
@@ -358,54 +428,56 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
     })
     .await?;
 
-    Conversation::record_inbound(&contact).await?;
+    inbox::receive(&contact).await?;
+    Box::pin(sequences::contact_replied(&contact)).await?;
 
     if matches!(message.received, Some(ReceivedContent::Media { .. })) {
-        DownloadMedia { message }.dispatch().await?;
+        DownloadMedia {
+            message: message.clone(),
+        }
+        .dispatch()
+        .await?;
     }
 
-    let Some(words) = words else {
-        return Ok(());
+    let mut answered = match automations::follow_command(&mut contact, &message, words.as_deref()).await? {
+        Command::OptOut => {
+            chatbots::opted_out(&contact).await?;
+            return Ok(());
+        }
+        Command::OptIn { confirmed } => confirmed,
+        Command::None => false,
     };
-    let command = words.trim().to_uppercase();
-    if OPT_OUT_WORDS.contains(&command.as_str()) {
-        set_subscribed(&mut contact, false).await?;
-        return Ok(());
-    }
-
-    if command == OPT_IN_WORD {
-        set_subscribed(&mut contact, true).await?;
-    }
 
     if Company::find_or_fail(company_id).await?.is_suspended() {
         return Ok(());
     }
 
-    let auto_replies = AutoReply::query()
-        .filter(AutoReply::company_id.eq(company_id))
-        .filter(AutoReply::is_active())
-        .order_by(AutoReply::id)
-        .get()
-        .await?;
+    let answered_by_bot = Box::pin(chatbots::receive(&contact, &message, words.as_deref())).await?;
+    answered |= answered_by_bot;
 
-    if let Some(auto_reply) = auto_replies.iter().find(|auto_reply| auto_reply.matches(&words)) {
-        run_auto_reply(auto_reply, &contact).await?;
+    if let Some(words) = words.as_ref().filter(|_| contact.subscribed && !answered_by_bot) {
+        let auto_replies = AutoReply::query()
+            .filter(AutoReply::company_id.eq(company_id))
+            .filter(AutoReply::is_active())
+            .order_by(AutoReply::id)
+            .get()
+            .await?;
+
+        if let Some(auto_reply) = auto_replies.iter().find(|auto_reply| auto_reply.matches(words)) {
+            answered |= run_auto_reply(auto_reply, &contact).await?;
+        }
+    }
+
+    if !answered {
+        automations::answer(&contact, &message).await?;
     }
 
     Ok(())
 }
 
-async fn set_subscribed(contact: &mut Contact, subscribed: bool) -> laravel::Result<()> {
-    outgoing_webhooks::contact_changes(contact.company_id, &[contact.id], async {
-        update!(contact { subscribed }).await
-    })
-    .await?;
-
-    Ok(())
-}
-
 /// Answers the contact and logs it. An answer that can't be sent, such as a deleted template, is logged as well.
-async fn run_auto_reply(auto_reply: &AutoReply, contact: &Contact) -> laravel::Result<()> {
+/// Returns whether it answered.
+async fn run_auto_reply(auto_reply: &AutoReply, contact: &Contact) -> laravel::Result<bool> {
     let (message_id, error) = match answer(auto_reply, contact).await? {
         Ok(message) => (Some(message.id), None),
         Err(reason) => (None, Some(reason)),
@@ -420,7 +492,7 @@ async fn run_auto_reply(auto_reply: &AutoReply, contact: &Contact) -> laravel::R
     })
     .await?;
 
-    Ok(())
+    Ok(message_id.is_some())
 }
 
 async fn answer(auto_reply: &AutoReply, contact: &Contact) -> laravel::Result<Result<Message, String>> {
