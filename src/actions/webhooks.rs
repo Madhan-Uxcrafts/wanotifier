@@ -3,7 +3,7 @@ use serde::Deserialize;
 
 use crate::actions::inbox;
 use crate::models::{
-    AutoReply, Contact, Conversation, Direction, Message, MessageStatus, MessageTemplate, TemplateStatus,
+    AutoReply, Company, Contact, Conversation, Direction, Message, MessageStatus, MessageTemplate, TemplateStatus,
     WhatsAppAccount,
 };
 
@@ -211,6 +211,10 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
 
     if command == OPT_IN_WORD {
         update!(contact { subscribed: true }).await?;
+    }
+
+    if Company::find_or_fail(company_id).await?.is_suspended() {
+        return Ok(());
     }
 
     let auto_replies = AutoReply::query()

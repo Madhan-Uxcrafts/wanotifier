@@ -225,6 +225,6 @@ impl Row {
             }
         }
 
-        (7..=20).contains(&row.phone.len()).then_some(row)
+        Contact::PHONE_DIGITS.contains(&row.phone.len()).then_some(row)
     }
 }

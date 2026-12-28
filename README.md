@@ -3,6 +3,8 @@
 ## Running in production
 
 - **Database:** use PostgreSQL. Set `DB_CONNECTION=postgres` and `DATABASE_URL`, then run `migrate`. SQLite is fine for local development.
+- **Upgrading:** `migrate` moves the data of a database from before companies existed into one company, called “My company” at `/my-company`. The first user becomes its owner and the others its admins. That owner then connects WhatsApp again on the WhatsApp page.
+- **New customers:** people can sign up themselves, or run `users:create <name> <email> <company-name>`. To add someone to an existing company, use its address with `--join`: `users:create <name> <email> <company-address> --join`.
 - **Worker:** run `queue:work --queue=default,broadcasts --concurrency=10`. Without `--queue`, broadcasts are never sent. Listing `default` first lets replies and emails go ahead of them.
 - **Email:** set `MAIL_MAILER` to `resend` or `ses`. The default only writes emails to the log, so nobody could verify an address or accept an invitation.
 - **Sending limits:** each company may send 1,000 template messages in any 24 hours. Change that with `companies:limit <company-address> <messages>`, and keep it within the limit Meta gives the company's number.

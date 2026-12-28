@@ -88,17 +88,13 @@ pub async fn send_text(account: &WhatsAppAccount, to: &str, body: &str) -> larav
 }
 
 /// Fetches every template on the WhatsApp Business Account, following Meta's pagination.
-pub async fn list_templates(account: &WhatsAppAccount) -> laravel::Result<Vec<RemoteTemplate>> {
+pub async fn list_templates(business_account_id: &str, access_token: &str) -> laravel::Result<Vec<RemoteTemplate>> {
     let mut templates = Vec::new();
-    let mut url = format!(
-        "{}/{}/message_templates?limit=100",
-        graph_url(),
-        account.business_account_id
-    );
+    let mut url = format!("{}/{business_account_id}/message_templates?limit=100", graph_url());
 
     // Meta caps a page at 100 templates; the guard stops a misbehaving cursor from looping forever.
     for _ in 0..50 {
-        let page: TemplatePage = get(&url, &account.access_token).await?;
+        let page: TemplatePage = get(&url, access_token).await?;
         templates.extend(page.data);
 
         match page.paging.and_then(|paging| paging.next) {

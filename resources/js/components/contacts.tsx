@@ -2,7 +2,7 @@ import { router, useForm } from '@inertiajs/react';
 import { type FormEvent, useId, useState } from 'react';
 
 import { Button, Field, Input, Select, TagPill } from '@/components/ui';
-import { countries, splitPhone } from '@/countries';
+import { countries, joinPhone, type Phone, splitPhone, typePhone } from '@/countries';
 import { useCompany } from '@/hooks/useCompany';
 import type { Contact, ContactList, Tag } from '@/types';
 
@@ -36,10 +36,9 @@ export function Avatar({ contact }: { contact: Contact }) {
 function PhoneInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
     const [phone, setPhone] = useState(() => splitPhone(value));
 
-    function change(next: { iso: string; number: string }) {
-        const code = countries.find((country) => country.iso === next.iso)?.code ?? '';
+    function change(next: Phone) {
         setPhone(next);
-        onChange(next.number.trim() ? `+${code} ${next.number.trim()}` : '');
+        onChange(joinPhone(next));
     }
 
     return (
@@ -61,10 +60,7 @@ function PhoneInput({ value, onChange }: { value: string; onChange: (value: stri
                 aria-label="WhatsApp number"
                 placeholder="81234 56789"
                 value={phone.number}
-                onChange={(event) => {
-                    const typed = event.target.value;
-                    change(typed.trim().startsWith('+') ? splitPhone(typed) : { ...phone, number: typed });
-                }}
+                onChange={(event) => change(typePhone(phone, event.target.value))}
             />
         </span>
     );

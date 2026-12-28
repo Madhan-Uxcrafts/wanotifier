@@ -222,13 +222,22 @@ async fn whatsapp_credentials_are_encrypted_and_never_serialized(_app: Applicati
 }
 
 #[laravel::test]
-async fn users_create_makes_the_first_member_an_owner_and_later_ones_agents(app: Application) -> laravel::Result<()> {
-    for email in ["asha@example.com", "ravi@example.com"] {
-        app.command(&format!(r#"users:create "Team Member" {email} "Acme Traders""#))
+async fn users_create_joins_an_existing_company_only_by_its_address(app: Application) -> laravel::Result<()> {
+    for (email, company) in [
+        ("asha@example.com", r#""Acme Traders""#),
+        ("ravi@example.com", "acme-traders --join"),
+    ] {
+        app.command(&format!(r#"users:create "Team Member" {email} {company}"#))
             .expects_password("Choose a password", "a-test-password")
             .await
             .assert_successful();
     }
+
+    // A company that merely shares the name may belong to someone else...
+    app.command(r#"users:create "Stranger" stranger@example.com "Acme Traders""#)
+        .await;
+    app.command(r#"users:create "Lost" lost@example.com "Unknown" --join"#)
+        .await;
 
     let company = Company::first_where(Company::slug.eq("acme-traders"))
         .await?
@@ -243,6 +252,7 @@ async fn users_create_makes_the_first_member_an_owner_and_later_ones_agents(app:
 
     assert_eq!(roles, [Role::Owner, Role::Agent]);
     app.assert_database_count("companies", 1).await;
+    app.assert_database_count("users", 2).await;
 
     Ok(())
 }

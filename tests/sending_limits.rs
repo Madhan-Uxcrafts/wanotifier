@@ -1,7 +1,7 @@
-use app::jobs::SendMessage;
+use app::jobs::{QueueBroadcast, SendMessage};
 use app::models::{
     Campaign, Company, Contact, ContactList, Conversation, Direction, Message, MessageStatus, MessageTemplate, Role,
-    TemplateSend, User,
+    TemplateSend, User, WhatsAppAccount,
 };
 use laravel::http::client;
 use laravel::model::{create, update};
@@ -11,7 +11,7 @@ use laravel::testing::prelude::*;
 
 #[laravel::test]
 async fn a_broadcast_that_does_not_fit_sends_nothing(app: Application) -> laravel::Result<()> {
-    let queue = queue::fake();
+    let queue = queue::fake().except::<QueueBroadcast>();
     let company = company_with_limit(2).await?;
     let user = User::factory().member_of(&company, Role::Admin).create().await?;
     let campaign = broadcast_to(&company, 3).await?;
@@ -34,7 +34,7 @@ async fn a_broadcast_that_does_not_fit_sends_nothing(app: Application) -> larave
 
 #[laravel::test]
 async fn deleting_a_broadcast_does_not_win_back_the_allowance(app: Application) -> laravel::Result<()> {
-    let queue = queue::fake();
+    let queue = queue::fake().except::<QueueBroadcast>();
     let company = company_with_limit(3).await?;
     let user = User::factory().member_of(&company, Role::Admin).create().await?;
     let first = broadcast_to(&company, 2).await?;
@@ -70,7 +70,7 @@ async fn deleting_a_broadcast_does_not_win_back_the_allowance(app: Application) 
 
 #[laravel::test]
 async fn one_companys_sends_never_use_up_anothers_limit(app: Application) -> laravel::Result<()> {
-    let queue = queue::fake();
+    let queue = queue::fake().except::<QueueBroadcast>();
     for _ in 0..2 {
         let company = company_with_limit(2).await?;
         let user = User::factory().member_of(&company, Role::Admin).create().await?;
@@ -84,7 +84,7 @@ async fn one_companys_sends_never_use_up_anothers_limit(app: Application) -> lar
 
 #[laravel::test]
 async fn single_templates_count_but_replies_do_not(app: Application) -> laravel::Result<()> {
-    let queue = queue::fake();
+    let queue = queue::fake().except::<QueueBroadcast>();
     let company = company_with_limit(1).await?;
     let agent = User::factory().member_of(&company, Role::Agent).create().await?;
     let template = MessageTemplate::factory().approved().recycle(&company).create().await?;
@@ -126,7 +126,7 @@ async fn single_templates_count_but_replies_do_not(app: Application) -> laravel:
 
 #[laravel::test]
 async fn broadcasts_are_spread_out_and_wait_for_the_previous_one(app: Application) -> laravel::Result<()> {
-    let queue = queue::fake();
+    let queue = queue::fake().except::<QueueBroadcast>();
     let company = company_with_limit(100).await?;
     let user = User::factory().member_of(&company, Role::Admin).create().await?;
 
@@ -172,7 +172,10 @@ async fn a_message_that_was_sent_is_never_sent_again(app: Application) -> larave
 }
 
 async fn company_with_limit(limit: i64) -> laravel::Result<Company> {
-    create!(Company::factory() { daily_template_limit: limit }).await
+    let company = create!(Company::factory() { daily_template_limit: limit }).await?;
+    create!(WhatsAppAccount::factory() { company: &company }).await?;
+
+    Ok(company)
 }
 
 async fn broadcast_to(company: &Company, contacts: usize) -> laravel::Result<Campaign> {

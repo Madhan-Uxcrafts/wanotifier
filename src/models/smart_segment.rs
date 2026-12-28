@@ -59,6 +59,23 @@ pub struct SmartSegment {
 }
 
 impl SmartSegment {
+    /// The first of the company's segments with a condition on this list or tag.
+    pub async fn using(company_id: i64, field: SegmentField, id: i64) -> laravel::Result<Option<SmartSegment>> {
+        let segments = SmartSegment::query()
+            .filter(SmartSegment::company_id.eq(company_id))
+            .order_by(SmartSegment::name)
+            .get()
+            .await?;
+
+        Ok(segments.into_iter().find(|segment| {
+            segment
+                .filters
+                .iter()
+                .flat_map(|group| group.conditions.iter())
+                .any(|condition| condition.field == field && condition.record_id() == id)
+        }))
+    }
+
     pub fn matches(filters: &[SegmentGroup]) -> Condition {
         db::any(
             filters
@@ -86,10 +103,17 @@ impl SegmentCondition {
             }
         };
 
-        if self.operator == SegmentOperator::NotEquals {
-            !found
-        } else {
-            found
+        if self.operator != SegmentOperator::NotEquals {
+            return found;
+        }
+
+        // Everyone is outside a list or tag that no longer exists, which must not make the segment match everyone...
+        match self.field {
+            SegmentField::List => {
+                !found & db::exists(ContactList::query().filter(ContactList::id.eq(self.record_id())))
+            }
+            SegmentField::Tag => !found & db::exists(Tag::query().filter(Tag::id.eq(self.record_id()))),
+            SegmentField::Attribute => !found,
         }
     }
 

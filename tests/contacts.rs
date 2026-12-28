@@ -334,3 +334,43 @@ async fn the_export_lists_attributes_and_defuses_formulas(app: Application) -> l
 
     Ok(())
 }
+
+#[laravel::test]
+async fn only_searches_that_look_like_a_number_match_phones(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Agent).create().await?;
+    for (name, phone) in [("Batch 2", "919876543210"), ("Ravi", "919812345678")] {
+        create!(Contact {
+            company: &company,
+            name: name,
+            phone: phone
+        })
+        .await?;
+    }
+
+    for (search, count) in [("Batch%202", 1), ("%2B91%2098123-45678", 1), ("5678", 1), ("91", 0)] {
+        app.get(format!("/{}/contacts?search={search}", company.slug))
+            .acting_as(&user)
+            .await
+            .assert_inertia()
+            .has_count("contacts.data", count);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn numbers_need_between_7_and_20_digits(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Agent).create().await?;
+
+    for phone in ["1------", "+9198765432109876543210"] {
+        app.post(format!("/{}/contacts", company.slug))
+            .acting_as(&user)
+            .json(json!({ "first_name": "Asha", "phone": phone }))
+            .await
+            .assert_invalid(&["phone"]);
+    }
+
+    Ok(())
+}

@@ -31,11 +31,43 @@ const byPriority: Country[] = CALLING_CODES.split(' ').map((entry) => ({
 
 export const countries = [...byPriority].sort((a, b) => a.name.localeCompare(b.name));
 
-export function splitPhone(phone: string): { iso: string; number: string } {
+// In these countries a leading 0 is part of the number, also when it's dialled from abroad...
+const KEEPS_LEADING_ZERO = ['IT', 'VA', 'SM', 'CI', 'CG', 'BJ', 'BF'];
+
+export interface Phone {
+    iso: string;
+    number: string;
+}
+
+export function splitPhone(phone: string): Phone {
     const digits = phone.replace(/\D/g, '');
     const country = byPriority
         .filter((item) => digits.startsWith(item.code))
         .reduce<Country | null>((best, item) => (!best || item.code.length > best.code.length ? item : best), null);
 
     return country ? { iso: country.iso, number: digits.slice(country.code.length) } : { iso: 'IN', number: digits };
+}
+
+/** What the phone field holds after someone types in it. An international number picks its own country. */
+export function typePhone(current: Phone, typed: string): Phone {
+    const digits = typed.replace(/\D/g, '');
+    const isInternational =
+        typed.trim().startsWith('+') && countries.some((country) => digits.startsWith(country.code));
+
+    return isInternational ? splitPhone(typed) : { ...current, number: typed };
+}
+
+/** The international number, without the 0 that many countries only dial before local numbers. */
+export function joinPhone({ iso, number }: Phone): string {
+    const typed = number.trim();
+    // Still typing the calling code...
+    if (typed === '' || typed.startsWith('+')) {
+        return typed;
+    }
+
+    const code = countries.find((country) => country.iso === iso)?.code ?? '';
+    // Hungary dials 06 instead...
+    const localPrefix = iso === 'HU' ? /^\(?06\)?\s*/ : /^\(?0\)?\s*/;
+
+    return `+${code} ${KEEPS_LEADING_ZERO.includes(iso) ? typed : typed.replace(localPrefix, '')}`;
 }

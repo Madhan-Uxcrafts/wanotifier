@@ -79,8 +79,9 @@ impl ContactFilters {
 
         if let Some(search) = &self.search {
             let mut matches = Contact::name.contains(search) | Contact::email.contains(search);
+            // "Batch 2" is not a phone number, and bulk actions change everyone who matches...
             let digits = Contact::normalize_phone(search);
-            if !digits.is_empty() {
+            if digits.len() >= 3 && search.chars().all(|c| c.is_ascii_digit() || " +()-.".contains(c)) {
                 matches |= Contact::phone.contains(&digits);
             }
 
@@ -291,6 +292,9 @@ pub(super) async fn tags_in(company_id: i64) -> laravel::Result<Vec<Tag>> {
 
 async fn unique_phone(company: &Company, phone: &str, ignore: Option<i64>) -> laravel::Result<String> {
     let phone = Contact::normalize_phone(phone);
+    if !Contact::PHONE_DIGITS.contains(&phone.len()) {
+        invalid!(phone => "Enter the full number, with 7 to 20 digits.");
+    }
 
     let mut existing = company.contacts().filter(Contact::phone.eq(&phone));
     if let Some(id) = ignore {

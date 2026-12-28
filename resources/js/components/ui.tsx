@@ -130,6 +130,10 @@ export function Dialog({
             ref={dialog}
             aria-label={title}
             onCancel={(event) => {
+                // A file field's own "cancel" bubbles up to here...
+                if (event.target !== event.currentTarget) {
+                    return;
+                }
                 event.preventDefault();
                 onClose();
             }}

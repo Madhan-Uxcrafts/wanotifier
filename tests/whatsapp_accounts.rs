@@ -1,5 +1,7 @@
 use app::jobs::SendMessage;
-use app::models::{Company, Contact, Direction, Message, MessageStatus, Role, User, WhatsAppAccount};
+use app::models::{
+    Company, Contact, Direction, Message, MessageStatus, MessageTemplate, Role, TemplateStatus, User, WhatsAppAccount,
+};
 use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -229,6 +231,55 @@ async fn messages_fail_when_the_company_has_no_connection(app: Application) -> l
     let message = Message::find_or_fail(message.id).await?;
     assert_eq!(message.status, MessageStatus::Failed);
     assert!(message.error.unwrap_or_default().contains("hasn't connected WhatsApp"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn templates_from_another_business_account_become_drafts(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
+    let owner = User::factory().member_of(&company, Role::Owner).create().await?;
+    let uri = format!("/{}/whatsapp-account", company.slug);
+    let _http = client::fake()
+        .with(
+            "graph.facebook.com/*/2002/phone_numbers*",
+            json!({ "data": [{ "id": "1001" }] }),
+        )
+        .with(
+            "graph.facebook.com/*/2002/message_templates*",
+            json!({ "data": [
+                { "id": "kept", "name": "kept", "language": "en_US", "status": "APPROVED", "category": "MARKETING" },
+            ] }),
+        )
+        .prevent_stray_requests();
+
+    // Changing the account and disconnecting first must both notice...
+    for disconnected in [false, true] {
+        WhatsAppAccount::query().delete().await?;
+        if !disconnected {
+            create!(WhatsAppAccount::factory() { company: &company, business_account_id: "9009" }).await?;
+        }
+        let kept = create!(MessageTemplate::factory().approved() { meta_template_id: "kept" })
+            .recycle(&company)
+            .await?;
+        let gone = create!(MessageTemplate::factory() {
+            status: TemplateStatus::Pending,
+            meta_template_id: "gone"
+        })
+        .recycle(&company)
+        .await?;
+        let elsewhere = create!(MessageTemplate::factory().approved() { meta_template_id: "other" }).await?;
+
+        app.put(&uri).acting_as(&owner).json(form()).await.assert_redirect();
+
+        let gone = MessageTemplate::find_or_fail(gone.id).await?;
+        assert_eq!(gone.status, TemplateStatus::Draft);
+        assert_eq!(gone.meta_template_id, None);
+        for unchanged in [kept, elsewhere] {
+            let status = MessageTemplate::find_or_fail(unchanged.id).await?.status;
+            assert_eq!(status, TemplateStatus::Approved);
+        }
+    }
 
     Ok(())
 }

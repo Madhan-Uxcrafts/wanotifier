@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use laravel::db::Condition;
 use laravel::model::{BelongsTo, BelongsToMany, Faker, HasMany, HasOne, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
@@ -39,6 +41,9 @@ pub struct Contact {
 }
 
 impl Contact {
+    /// How many digits an international number may have, which also fits the `phone` column...
+    pub const PHONE_DIGITS: RangeInclusive<usize> = 7..=20;
+
     pub fn is_subscribed() -> Condition {
         Contact::subscribed.eq(true)
     }

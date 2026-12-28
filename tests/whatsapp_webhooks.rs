@@ -1,7 +1,7 @@
 use app::jobs::SendMessage;
 use app::models::{
-    AutoReply, Campaign, Company, Contact, Conversation, ConversationStatus, Direction, Message, MessageStatus,
-    MessageTemplate, TemplateStatus, WhatsAppAccount,
+    AutoReply, Campaign, Company, CompanyStatus, Contact, Conversation, ConversationStatus, Direction, Message,
+    MessageStatus, MessageTemplate, TemplateStatus, WhatsAppAccount,
 };
 use hmac::{Hmac, KeyInit, Mac};
 use laravel::model::{create, update};
@@ -361,6 +361,28 @@ async fn opting_out_never_triggers_an_auto_reply_and_start_resubscribes(app: App
         .await?
         .expect("the sender was saved");
     assert!(contact.subscribed);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_suspended_company_records_opt_outs_but_never_auto_replies(app: Application) -> laravel::Result<()> {
+    let mut company = connected_company("1001").await?;
+    update!(company {
+        status: CompanyStatus::Suspended
+    })
+    .await?;
+    let queue = queue::fake();
+    AutoReply::factory().recycle(&company).create().await?;
+
+    for (id, body) in [("wamid.in.1", "What are your HOURS today?"), ("wamid.in.2", "STOP")] {
+        deliver(&app, &company, text_from("919876543210", id, body))
+            .await
+            .assert_ok();
+    }
+
+    queue.assert_nothing_pushed();
+    assert!(!Contact::query().first_or_fail().await?.subscribed);
 
     Ok(())
 }

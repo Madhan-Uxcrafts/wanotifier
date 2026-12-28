@@ -1,6 +1,7 @@
-use app::jobs::SendMessage;
+use app::jobs::{QueueBroadcast, SendMessage};
 use app::models::{
     Campaign, Company, Contact, ContactAttribute, ContactList, MessageTemplate, Role, SmartSegment, Tag, User,
+    WhatsAppAccount,
 };
 use laravel::model::create;
 use laravel::queue;
@@ -82,7 +83,7 @@ async fn segments_need_a_short_unique_name_and_a_condition(app: Application) -> 
 
 #[laravel::test]
 async fn a_broadcast_reaches_segment_contacts_once(app: Application) -> laravel::Result<()> {
-    let queue = queue::fake();
+    let queue = queue::fake().except::<QueueBroadcast>();
     let company = Company::factory().create().await?;
     let user = User::factory().member_of(&company, Role::Admin).create().await?;
     let list = ContactList::factory().recycle(&company).create().await?;
@@ -91,6 +92,7 @@ async fn a_broadcast_reaches_segment_contacts_once(app: Application) -> laravel:
     list.contacts().attach(&contacts[0]).await?;
     vip.contacts().attach([&contacts[0], &contacts[1]]).await?;
     let template = MessageTemplate::factory().approved().recycle(&company).create().await?;
+    create!(WhatsAppAccount::factory() { company: &company }).await?;
 
     app.post(format!("/{}/smart-segments", company.slug))
         .acting_as(&user)
@@ -120,6 +122,61 @@ async fn a_broadcast_reaches_segment_contacts_once(app: Application) -> laravel:
         .assert_redirect();
 
     queue.assert_pushed_times::<SendMessage>(2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn lists_and_tags_that_a_segment_uses_cannot_be_deleted(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    let list = ContactList::factory().recycle(&company).create().await?;
+    let tag = Tag::factory().recycle(&company).create().await?;
+    let conditions = json!([
+        { "field": "list", "operator": "not_equals", "value": list.id.to_string() },
+        { "field": "tag", "operator": "not_equals", "value": tag.id.to_string() },
+    ]);
+
+    app.post(format!("/{}/smart-segments", company.slug))
+        .acting_as(&user)
+        .json(json!({ "name": "Reachable", "filters": [{ "conditions": conditions }] }))
+        .await
+        .assert_redirect();
+    let uris = [
+        format!("/{}/contact-lists/{}", company.slug, list.id),
+        format!("/{}/tags/{}", company.slug, tag.id),
+    ];
+
+    for uri in &uris {
+        app.delete(uri).acting_as(&user).await.assert_redirect();
+    }
+    app.assert_database_count("contact_lists", 1).await;
+    app.assert_database_count("tags", 1).await;
+
+    SmartSegment::query().first_or_fail().await?.delete().await?;
+    for uri in &uris {
+        app.delete(uri).acting_as(&user).await.assert_redirect();
+    }
+    app.assert_database_count("contact_lists", 0).await;
+    app.assert_database_count("tags", 0).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn excluding_a_missing_list_or_tag_matches_nobody(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    Contact::factory().recycle(&company).create().await?;
+
+    for field in ["list", "tag"] {
+        let condition = json!({ "field": field, "operator": "not_equals", "value": "999999" });
+        app.post(format!("/{}/smart-segments/preview", company.slug))
+            .acting_as(&user)
+            .json(json!({ "filters": [{ "conditions": [condition] }] }))
+            .await
+            .assert_json(json!({ "count": 0 }));
+    }
 
     Ok(())
 }

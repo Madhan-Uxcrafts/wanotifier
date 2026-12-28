@@ -1,7 +1,9 @@
+use laravel::cache;
 use laravel::model::update;
+use laravel::prelude::*;
 use laravel::queue::{Attempt, Queueable, job};
 
-use crate::models::{Contact, Direction, Message, MessageStatus, MessageTemplate, WhatsAppAccount};
+use crate::models::{Company, Contact, Direction, Message, MessageStatus, MessageTemplate, WhatsAppAccount};
 use crate::services::whatsapp;
 
 const TRIES: u32 = 3;
@@ -15,35 +17,66 @@ pub struct SendMessage {
 #[job(name = "messages.send", tries = 3, backoff = [30.seconds(), 5.minutes()])]
 impl SendMessage {
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
-        let mut message = self.message;
-        // A worker that stops halfway can leave a message that was sent on the queue...
-        if message.direction != Direction::Outbound || message.status != MessageStatus::Queued {
-            return Ok(());
-        }
+        // An interrupted broadcast can queue the same message twice. This outlasts the job's timeout...
+        let lock = cache::lock(&format!("messages.send.{}", self.message.id), 90.seconds())?;
 
-        let contact = Contact::find_or_fail(message.contact_id).await?;
-
-        match deliver(&message, &contact).await {
-            Ok(wa_message_id) => {
-                update!(message {
-                    status: MessageStatus::Sent,
-                    wa_message_id: wa_message_id,
-                    error: None::<String>,
-                })
-                .await?;
-            }
-            Err(error) if attempt.number() < TRIES => return Err(error),
-            Err(error) => {
-                update!(message {
-                    status: MessageStatus::Failed,
-                    error: error.to_string()
-                })
-                .await?;
-            }
+        if lock.get(async || send(self.message, attempt).await).await?.is_none() {
+            attempt.release(1.minutes());
         }
 
         Ok(())
     }
+}
+
+async fn send(mut message: Message, attempt: &Attempt) -> laravel::Result<()> {
+    message.refresh().await?;
+    // A worker that stops halfway can leave a message that was sent on the queue...
+    if message.direction != Direction::Outbound || message.status != MessageStatus::Queued {
+        return Ok(());
+    }
+
+    let contact = Contact::find_or_fail(message.contact_id).await?;
+    if let Some(reason) = reason_to_skip(&message, &contact).await? {
+        update!(message {
+            status: MessageStatus::Failed,
+            error: reason
+        })
+        .await?;
+
+        return Ok(());
+    }
+
+    match deliver(&message, &contact).await {
+        Ok(wa_message_id) => {
+            update!(message {
+                status: MessageStatus::Sent,
+                wa_message_id: wa_message_id,
+                error: None::<String>,
+            })
+            .await?;
+        }
+        Err(error) if attempt.number() < TRIES => return Err(error),
+        Err(error) => {
+            update!(message {
+                status: MessageStatus::Failed,
+                error: error.to_string()
+            })
+            .await?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Things that can change while a message waits in the queue.
+async fn reason_to_skip(message: &Message, contact: &Contact) -> laravel::Result<Option<&'static str>> {
+    if message.campaign_id.is_some() && !contact.subscribed {
+        return Ok(Some("This contact opted out before the broadcast reached them."));
+    }
+
+    let company = Company::find_or_fail(message.company_id).await?;
+
+    Ok(company.is_suspended().then_some("This company is suspended."))
 }
 
 async fn deliver(message: &Message, contact: &Contact) -> laravel::Result<String> {

@@ -1,11 +1,13 @@
+use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str;
 use laravel::validation::invalid;
 
+use crate::actions::templates;
 use crate::http::handlers::whatsapp_webhooks;
-use crate::models::{Company, WhatsAppAccount};
+use crate::models::{Company, MessageTemplate, TemplateStatus, WhatsAppAccount};
 use crate::services::whatsapp;
 
 #[laravel::input]
@@ -52,28 +54,55 @@ pub async fn update(company: Company, Valid(input): Valid<WhatsAppAccountForm>) 
         Err(error) => invalid!(access_token => error.to_string()),
     }
 
-    match account {
-        Some(mut account) => {
-            update!(account {
-                phone_number_id: input.phone_number_id,
-                business_account_id: input.business_account_id,
-                access_token: access_token,
-                app_secret: app_secret,
+    // Meta keeps templates per business account. Disconnecting forgets which one they were approved on...
+    let same_business = account
+        .as_ref()
+        .is_some_and(|account| account.business_account_id == input.business_account_id);
+    let missing = if same_business {
+        Vec::new()
+    } else {
+        match templates::missing_from(&company, &input.business_account_id, &access_token).await {
+            Ok(missing) => missing,
+            Err(error) => invalid!(access_token => error.to_string()),
+        }
+    };
+
+    db::transaction(async |_| {
+        match account {
+            Some(mut account) => {
+                update!(account {
+                    phone_number_id: input.phone_number_id,
+                    business_account_id: input.business_account_id,
+                    access_token: access_token,
+                    app_secret: app_secret,
+                })
+                .await?;
+            }
+            None => {
+                create!(WhatsAppAccount {
+                    company: &company,
+                    phone_number_id: input.phone_number_id,
+                    business_account_id: input.business_account_id,
+                    access_token: access_token,
+                    app_secret: app_secret,
+                    verify_token: str::random(40),
+                })
+                .await?;
+            }
+        }
+
+        for ids in missing.chunks(500) {
+            update!(MessageTemplate::query().filter(MessageTemplate::id.is_in(ids)) {
+                status: TemplateStatus::Draft,
+                meta_template_id: None::<String>,
+                rejection_reason: None::<String>,
             })
             .await?;
         }
-        None => {
-            create!(WhatsAppAccount {
-                company: &company,
-                phone_number_id: input.phone_number_id,
-                business_account_id: input.business_account_id,
-                access_token: access_token,
-                app_secret: app_secret,
-                verify_token: str::random(40),
-            })
-            .await?;
-        }
-    }
+
+        Ok(())
+    })
+    .await?;
 
     inertia::flash("success", "WhatsApp connected.")?;
 

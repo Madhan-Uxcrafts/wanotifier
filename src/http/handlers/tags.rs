@@ -3,7 +3,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 
 use crate::http::handlers::contacts::tags_in;
-use crate::models::{Company, TAG_COLORS, Tag};
+use crate::models::{Company, SegmentField, SmartSegment, TAG_COLORS, Tag};
 
 #[laravel::input(fills = Tag)]
 #[validate(authenticated)]
@@ -50,6 +50,14 @@ pub async fn update(company: Company, mut tag: Tag, Valid(input): Valid<EditTag>
 }
 
 pub async fn destroy(company: Company, tag: Tag) -> laravel::Result<Redirect> {
+    if let Some(segment) = SmartSegment::using(company.id, SegmentField::Tag, tag.id).await? {
+        inertia::flash(
+            "error",
+            format!("The smart segment “{}” uses this tag. Change it first.", segment.name),
+        )?;
+        return Ok(redirect!(index, &company));
+    }
+
     tag.delete().await?;
 
     inertia::flash("success", "Tag deleted. Its contacts were kept.")?;

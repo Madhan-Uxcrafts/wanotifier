@@ -3,7 +3,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 
 use crate::http::handlers::contacts::lists_in;
-use crate::models::{Company, ContactList};
+use crate::models::{Company, ContactList, SegmentField, SmartSegment};
 
 #[laravel::input(fills = ContactList)]
 #[validate(authenticated)]
@@ -52,6 +52,14 @@ pub async fn update(
 pub async fn destroy(company: Company, list: ContactList) -> laravel::Result<Redirect> {
     if list.is_default {
         inertia::flash("error", "The default list can't be deleted.")?;
+        return Ok(redirect!(index, &company));
+    }
+
+    if let Some(segment) = SmartSegment::using(company.id, SegmentField::List, list.id).await? {
+        inertia::flash(
+            "error",
+            format!("The smart segment “{}” uses this list. Change it first.", segment.name),
+        )?;
         return Ok(redirect!(index, &company));
     }
 

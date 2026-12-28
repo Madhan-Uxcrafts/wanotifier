@@ -19,7 +19,7 @@ pub struct SyncSummary {
 pub async fn sync(company: &Company) -> laravel::Result<SyncSummary> {
     let mut by_name: BTreeMap<String, Vec<RemoteTemplate>> = BTreeMap::new();
     let account = WhatsAppAccount::of(company.id).await?;
-    for template in whatsapp::list_templates(&account).await? {
+    for template in whatsapp::list_templates(&account.business_account_id, &account.access_token).await? {
         by_name.entry(template.name.clone()).or_default().push(template);
     }
 
@@ -83,6 +83,34 @@ pub async fn sync(company: &Company) -> laravel::Result<SyncSummary> {
     }
 
     Ok(summary)
+}
+
+/// The IDs of the company's submitted templates that the WhatsApp Business account doesn't have, so it can't send them.
+pub async fn missing_from(
+    company: &Company,
+    business_account_id: &str,
+    access_token: &str,
+) -> laravel::Result<Vec<i64>> {
+    let submitted = company
+        .message_templates()
+        .filter(MessageTemplate::status.ne(TemplateStatus::Draft))
+        .get()
+        .await?;
+    if submitted.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let remote = whatsapp::list_templates(business_account_id, access_token).await?;
+
+    Ok(submitted
+        .iter()
+        .filter(|template| {
+            !remote
+                .iter()
+                .any(|remote| template.meta_template_id.as_ref() == Some(&remote.id))
+        })
+        .map(|template| template.id)
+        .collect())
 }
 
 struct Fields {

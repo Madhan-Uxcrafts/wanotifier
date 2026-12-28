@@ -100,6 +100,10 @@ pub struct Company {
 }
 
 impl Company {
+    pub fn is_suspended(&self) -> bool {
+        self.status == CompanyStatus::Suspended
+    }
+
     pub fn is_reserved_slug(slug: &str) -> bool {
         RESERVED_SLUGS.contains(&slug)
     }
@@ -119,7 +123,7 @@ impl CompanyPolicy {
     pub async fn view(user: &User, company: &Company) -> laravel::Result<Access> {
         Ok(match user.role_in(company).await? {
             None => Access::deny_as_not_found(),
-            Some(_) if company.status == CompanyStatus::Suspended => Access::deny("This company is suspended."),
+            Some(_) if company.is_suspended() => Access::deny("This company is suspended."),
             Some(_) => Access::allow(),
         })
     }
