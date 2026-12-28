@@ -8,6 +8,7 @@ import type { SharedProps } from '@/types';
 const navigation = [
     { uri: '', label: 'Dashboard' },
     { uri: '/conversations', label: 'Inbox' },
+    { uri: '/inbox-settings/edit', label: 'Inbox settings', nested: true, managersOnly: true },
     { uri: '/contacts', label: 'Contacts' },
     { uri: '/contact-lists', label: 'Lists', nested: true },
     { uri: '/tags', label: 'Tags', nested: true },
@@ -21,7 +22,10 @@ const navigation = [
     { uri: '/triggers', label: 'Triggered messages', managersOnly: true },
     { uri: '/integrations', label: 'Integrations', managersOnly: true },
     { uri: '/webhooks', label: 'Webhooks', nested: true, managersOnly: true },
-    { uri: '/members', label: 'Team', managersOnly: true },
+    { uri: '/members', label: 'People', managersOnly: true },
+    { uri: '/teams', label: 'Teams', nested: true, managersOnly: true },
+    { uri: '/reports/team', label: 'Team performance', nested: true, managersOnly: true },
+    { uri: '/chat-notifications/edit', label: 'My notifications' },
     { uri: '/company-settings/edit', label: 'Settings', managersOnly: true },
     { uri: '/whatsapp-account/edit', label: 'WhatsApp', ownersOnly: true },
 ];

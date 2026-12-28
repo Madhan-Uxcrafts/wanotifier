@@ -5,7 +5,7 @@ use laravel::storage::{self, FileResponse};
 use laravel::validation::invalid;
 
 use crate::actions::media::{self, MediaError};
-use crate::models::{Company, MediaFile, MediaKind, User};
+use crate::models::{Company, MediaFile, MediaFilePolicy, MediaKind, User};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -28,7 +28,9 @@ pub async fn store(
 
 /// Shows photos, videos and audio in the page, and offers everything else as a download. The framework marks both so
 /// that a browser never guesses another type or runs what's inside.
-pub async fn show(media_file: MediaFile) -> laravel::Result<Response> {
+pub async fn show(user: Authenticated<User>, media_file: MediaFile) -> laravel::Result<Response> {
+    user.authorize(MediaFilePolicy::view, &media_file).await?;
+
     let is_playable = ["image/", "video/", "audio/"]
         .iter()
         .any(|kind| media_file.mime_type.starts_with(kind));

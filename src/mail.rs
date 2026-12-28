@@ -1,4 +1,5 @@
 use laravel::mail::Mailable;
+use serde::{Deserialize, Serialize};
 
 #[derive(Mailable)]
 #[mail(subject = "Join {company} on {app}")]
@@ -22,5 +23,24 @@ pub struct BroadcastSummary {
     pub delivered: u64,
     pub read: u64,
     pub failed: u64,
+    pub url: String,
+}
+
+/// The chats that have been waiting for a member who asked to hear about them.
+#[derive(Mailable)]
+#[mail(subject = "Chats are waiting for an answer at {company}")]
+pub struct UnreadChats {
+    pub company: String,
+    pub chats: Vec<UnreadChat>,
+    /// How many more there are than the ones listed.
+    pub more: usize,
+    pub url: String,
+    pub settings_url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UnreadChat {
+    pub name: String,
+    pub messages: i64,
     pub url: String,
 }

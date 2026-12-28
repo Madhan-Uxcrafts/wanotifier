@@ -1,10 +1,12 @@
+use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
 
 use crate::models::{
     Campaign, Company, Contact, Conversation, ConversationStatus, Direction, Message, MessageStatus, MessageTemplate,
+    User,
 };
 
-pub async fn show(company: Company) -> laravel::Result<Page> {
+pub async fn show(company: Company, user: Authenticated<User>) -> laravel::Result<Page> {
     let contacts = company.contacts().count().await?;
     let subscribed = company.contacts().filter(Contact::is_subscribed()).count().await?;
     let approved_templates = company
@@ -29,6 +31,7 @@ pub async fn show(company: Company) -> laravel::Result<Page> {
     let open_conversations = company
         .conversations()
         .filter(Conversation::status.eq(ConversationStatus::Open))
+        .filter(Conversation::visible_to(&user, company.id).await?)
         .count()
         .await?;
 

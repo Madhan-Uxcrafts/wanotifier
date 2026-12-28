@@ -73,6 +73,19 @@ pub async fn send_content(
     send(account, message).await
 }
 
+/// Tells the contact that their message, and every earlier one, was read. WhatsApp shows them blue ticks.
+pub async fn mark_as_read(account: &WhatsAppAccount, wa_message_id: &str) -> laravel::Result<()> {
+    let url = format!("{}/{}/messages", graph_url(), account.phone_number_id);
+    let _: Value = post(
+        account,
+        &url,
+        json!({ "messaging_product": "whatsapp", "status": "read", "message_id": wa_message_id }),
+    )
+    .await?;
+
+    Ok(())
+}
+
 /// Uploads a stored file for sending and returns Meta's media ID.
 pub async fn upload_media(account: &WhatsAppAccount, file: &MediaFile) -> laravel::Result<String> {
     let response = client::post(format!("{}/{}/media", graph_url(), account.phone_number_id))

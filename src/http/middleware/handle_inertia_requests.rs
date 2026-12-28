@@ -28,16 +28,17 @@ impl inertia::Middleware for HandleInertiaRequests {
             .iter()
             .find(|company| request.route("company") == Some(company.slug.as_str()));
 
-        let unread_conversations = match current {
-            Some(company) => {
+        let unread_conversations = match (current, &user) {
+            (Some(company), Some(user)) => {
                 company
                     .conversations()
                     .filter(Conversation::status.eq(ConversationStatus::Open))
                     .filter(Conversation::unread.eq(true))
+                    .filter(Conversation::visible_with(company.join.visible_chats(), user.id))
                     .count()
                     .await?
             }
-            None => 0,
+            _ => 0,
         };
 
         let whatsapp_connected = match current {

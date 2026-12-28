@@ -1,3 +1,4 @@
+pub mod assignments;
 pub mod automations;
 pub mod campaign_results;
 pub mod campaign_retries;
@@ -12,6 +13,8 @@ pub mod logs;
 pub mod media;
 pub mod outgoing_webhooks;
 pub mod sending_limits;
+pub mod team_performance;
 pub mod templates;
 pub mod triggers;
+pub mod unread_notices;
 pub mod webhooks;

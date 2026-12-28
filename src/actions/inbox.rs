@@ -1,10 +1,11 @@
 use laravel::db::{self, Json};
-use laravel::model::create;
+use laravel::model::{create, update};
 
-use crate::actions::sending_limits;
+use crate::actions::{assignments, outgoing_webhooks, sending_limits};
 use crate::jobs::SendMessage;
 use crate::models::{
-    Contact, Direction, Message, MessageContent, MessageStatus, MessageTemplate, TemplateValues, User,
+    Arrival, Contact, ContactList, Conversation, Direction, InboxSetting, Message, MessageContent, MessageStatus,
+    MessageTemplate, TemplateValues, User,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -12,6 +13,40 @@ use crate::models::{
 pub struct MissingDetail {
     contact: String,
     detail: String,
+}
+
+/// Shows the contact's new message in the inbox, and does what the company's inbox settings say for a chat that starts.
+/// The message counts as received even if that fails.
+pub async fn receive(contact: &Contact) -> laravel::Result<Conversation> {
+    let (mut conversation, arrival) = Box::pin(Conversation::record_inbound(contact)).await?;
+    if arrival == Arrival::Ongoing {
+        return Ok(conversation);
+    }
+
+    let settings = InboxSetting::of(contact.company_id).await?;
+    if settings.saves_new_contacts
+        && arrival == Arrival::New
+        && !contact.saved
+        && let Err(error) = Box::pin(save(contact)).await
+    {
+        laravel::report(error);
+    }
+    if let Err(error) = Box::pin(assignments::assign_next(&mut conversation, &settings)).await {
+        laravel::report(error);
+    }
+
+    Ok(conversation)
+}
+
+async fn save(contact: &Contact) -> laravel::Result<()> {
+    outgoing_webhooks::contact_changes(contact.company_id, &[contact.id], async {
+        update!(Contact::query().filter(Contact::id.eq(contact.id)) { saved: true }).await?;
+        let list = ContactList::default_for(contact.company_id).await?;
+        contact.contact_lists().attach_missing(&list).await?;
+
+        Ok(())
+    })
+    .await
 }
 
 /// Queues a free-form text to the contact. `user` is the team member who wrote it, or `None` for automatic replies.
