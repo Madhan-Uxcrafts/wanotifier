@@ -134,6 +134,8 @@ async fn each_key_has_its_own_rate_limit(app: Application) -> laravel::Result<()
     let (_, busy) = company_with_key().await?;
     let (_, quiet) = company_with_key().await?;
 
+    // The limit gives back a request every half second...
+    app.freeze_time();
     for _ in 0..120 {
         app.get("/api/v1/tags").token(&busy).await.assert_ok();
     }
