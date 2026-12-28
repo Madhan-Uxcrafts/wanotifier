@@ -455,7 +455,7 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
     let answered_by_bot = Box::pin(chatbots::receive(&contact, &message, words.as_deref())).await?;
     answered |= answered_by_bot;
 
-    if let Some(words) = words.as_ref().filter(|_| !answered_by_bot) {
+    if let Some(words) = words.as_ref().filter(|_| contact.subscribed && !answered_by_bot) {
         let auto_replies = AutoReply::query()
             .filter(AutoReply::company_id.eq(company_id))
             .filter(AutoReply::is_active())

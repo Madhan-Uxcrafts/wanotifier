@@ -1,7 +1,7 @@
 use laravel::db::{self, Json};
 use laravel::model::{create, update};
 
-use crate::actions::{assignments, outgoing_webhooks, sending_limits};
+use crate::actions::{assignments, contacts, outgoing_webhooks, sending_limits};
 use crate::jobs::SendMessage;
 use crate::models::{
     Arrival, Contact, ContactList, Conversation, Direction, InboxSetting, Message, MessageContent, MessageSource,
@@ -42,7 +42,7 @@ async fn save(contact: &Contact) -> laravel::Result<()> {
     outgoing_webhooks::contact_changes(contact.company_id, &[contact.id], async {
         update!(Contact::query().filter(Contact::id.eq(contact.id)) { saved: true }).await?;
         let list = ContactList::default_for(contact.company_id).await?;
-        contact.contact_lists().attach_missing(&list).await?;
+        contacts::add_to_lists(&[contact.id], &[list.id]).await?;
 
         Ok(())
     })

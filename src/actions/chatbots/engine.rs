@@ -11,7 +11,7 @@ use super::{busy_until, checks, choice_id, end, live_version, locked_conversatio
 use crate::actions::assignments::{self, Assignee};
 use crate::actions::inbox::MissingDetail;
 use crate::actions::sending_limits::LimitReached;
-use crate::actions::{inbox, outgoing_webhooks, templates};
+use crate::actions::{contacts, inbox, outgoing_webhooks, templates};
 use crate::jobs::AdvanceChatbot;
 use crate::models::chatbot_flow::map_choice_ids;
 use crate::models::{
@@ -237,7 +237,7 @@ impl Walk {
                 let remove = Tag::ids_in(self.company.id, remove).await?;
                 let contact = &self.contact;
                 outgoing_webhooks::contact_changes(self.company.id, &[contact.id], async {
-                    contact.tags().attach_missing(&add).await?;
+                    contacts::add_tags(&[contact.id], &add).await?;
                     contact.tags().detach(&remove).await
                 })
                 .await?;
@@ -249,7 +249,7 @@ impl Walk {
                 let remove = ContactList::ids_in(self.company.id, remove).await?;
                 let contact = &self.contact;
                 outgoing_webhooks::contact_changes(self.company.id, &[contact.id], async {
-                    contact.contact_lists().attach_missing(&add).await?;
+                    contacts::add_to_lists(&[contact.id], &add).await?;
                     contact.contact_lists().detach(&remove).await
                 })
                 .await?;

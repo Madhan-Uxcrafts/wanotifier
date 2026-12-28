@@ -7,7 +7,7 @@ use laravel::storage;
 use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
-use crate::actions::outgoing_webhooks;
+use crate::actions::{contacts, outgoing_webhooks};
 use crate::http::handlers::contacts::ContactFilters;
 use crate::models::{Company, CompanyPolicy, Contact, ContactList, Tag, User};
 
@@ -96,7 +96,7 @@ async fn apply(input: &BulkActionForm, company_id: i64, ids: &[i64]) -> laravel:
                 selected.delete().await?;
             }
             BulkAction::AddToList => {
-                list(input, company_id).await?.contacts().attach_missing(ids).await?;
+                contacts::add_to_lists(ids, &[list(input, company_id).await?.id]).await?;
             }
             BulkAction::MoveToList => {
                 let target = list(input, company_id).await?;
@@ -107,13 +107,13 @@ async fn apply(input: &BulkActionForm, company_id: i64, ids: &[i64]) -> laravel:
                 {
                     other.contacts().detach(ids).await?;
                 }
-                target.contacts().attach_missing(ids).await?;
+                contacts::add_to_lists(ids, &[target.id]).await?;
             }
             BulkAction::RemoveFromList => {
                 list(input, company_id).await?.contacts().detach(ids).await?;
             }
             BulkAction::AddTag => {
-                tag(input, company_id).await?.contacts().attach_missing(ids).await?;
+                contacts::add_tags(ids, &[tag(input, company_id).await?.id]).await?;
             }
             BulkAction::RemoveTag => {
                 tag(input, company_id).await?.contacts().detach(ids).await?;

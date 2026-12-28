@@ -519,3 +519,41 @@ async fn an_auto_reply_that_cannot_answer_says_why_in_its_log(app: Application) 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn keywords_are_not_answered_after_unsubscribing(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let company = connected_company("1001").await?;
+    AutoReply::factory().recycle(&company).create().await?;
+    let write = async |id: &str, body: &str| {
+        let message = json!({ "id": id, "from": "919876543210", "type": "text", "text": { "body": body } });
+        deliver(&app, &company, messages_change(json!({ "messages": [message] })))
+            .await
+            .assert_ok();
+    };
+
+    write("wamid.1", "your hours?").await;
+    write("wamid.2", "STOP").await;
+    write("wamid.3", "your hours?").await;
+    queue.assert_pushed_times::<SendMessage>(1);
+    assert_eq!(AutoReplyRun::query().count().await?, 1);
+
+    // The first answer is still in the queue when they opt out...
+    let answer = Message::first_where(Message::direction.eq(Direction::Outbound))
+        .await?
+        .or_abort(404)?;
+    app.job(SendMessage {
+        message: answer.clone(),
+    })
+    .await
+    .assert_succeeded();
+    let answer = Message::find_or_fail(answer.id).await?;
+    assert_eq!(answer.status, MessageStatus::Failed);
+    assert!(answer.error.is_some_and(|error| error.contains("opted out")));
+
+    write("wamid.4", "START").await;
+    write("wamid.5", "your hours?").await;
+    queue.assert_pushed_times::<SendMessage>(2);
+
+    Ok(())
+}

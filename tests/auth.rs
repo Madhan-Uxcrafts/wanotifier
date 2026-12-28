@@ -61,3 +61,22 @@ async fn team_members_can_sign_out(app: Application) -> laravel::Result<()> {
 
     Ok(())
 }
+
+#[laravel::test]
+async fn files_browsers_ask_for_never_touch_the_session(app: Application) -> laravel::Result<()> {
+    for (path, status) in [
+        ("/favicon.ico", 200),
+        ("/robots.txt", 200),
+        ("/apple-touch-icon.png", 404),
+        ("/.env", 404),
+        ("/..%2F.env", 404),
+        ("/%2e%2e%2f.env", 404),
+    ] {
+        app.get(path)
+            .await
+            .assert_status(status)
+            .assert_cookie_missing("laravel_session");
+    }
+
+    Ok(())
+}

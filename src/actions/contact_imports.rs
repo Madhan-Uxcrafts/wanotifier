@@ -5,7 +5,7 @@ use laravel::db;
 use laravel::model::{create, update};
 use laravel::storage;
 
-use crate::actions::sequences;
+use crate::actions::{contacts, sequences};
 use crate::models::{Contact, ContactAttribute, ContactImport, ContactList, ImportColumn, ImportStatus, Tag};
 
 pub const MAX_BYTES: u64 = 16 * 1024 * 1024;
@@ -86,8 +86,8 @@ pub async fn run(mut import: ContactImport) -> laravel::Result<()> {
                 let mut saved = Vec::with_capacity(contacts.len());
                 for row in contacts {
                     let contact = save(&import, row).await?;
-                    list.contacts().attach_missing(&contact).await?;
-                    contact.tags().attach_missing(&tag_ids).await?;
+                    contacts::add_to_lists(&[contact.id], &[list.id]).await?;
+                    contacts::add_tags(&[contact.id], &tag_ids).await?;
                     saved.push(contact.id);
                 }
 
