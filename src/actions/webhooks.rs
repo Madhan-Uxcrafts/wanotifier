@@ -1,9 +1,11 @@
 use laravel::db;
 use laravel::model::{FoundOrCreated, create, update};
+use laravel::time::Timestamp;
 use serde::Deserialize;
 
 use crate::actions::automations::{self, Command};
 use crate::actions::inbox::MissingDetail;
+use crate::actions::reports::prices::calling_code;
 use crate::actions::sending_limits::LimitReached;
 use crate::actions::{campaign_results, inbox, outgoing_webhooks, sequences, templates};
 use crate::jobs::DownloadMedia;
@@ -218,8 +220,38 @@ pub struct Text {
 pub struct Status {
     pub id: String,
     pub status: String,
+    /// When it happened, in Unix seconds.
+    pub timestamp: Option<String>,
+    pub pricing: Option<Pricing>,
     #[serde(default)]
     pub errors: Vec<StatusError>,
+}
+
+impl Status {
+    fn happened_at(&self) -> Timestamp {
+        self.timestamp
+            .as_ref()
+            .and_then(|seconds| seconds.parse().ok())
+            .and_then(|seconds| Timestamp::from_second(seconds).ok())
+            .unwrap_or_else(|| laravel::now().timestamp())
+    }
+}
+
+/// How Meta charges for a message. It comes with the delivered or the read update, and never says how much.
+#[derive(Debug, Deserialize)]
+pub struct Pricing {
+    pub billable: Option<bool>,
+    pub pricing_model: Option<String>,
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub category: Option<String>,
+}
+
+impl Pricing {
+    /// Meta is replacing `billable` with `type`, where everything but `regular` is free.
+    fn is_billable(&self) -> Option<bool> {
+        self.kind.as_ref().map(|kind| kind == "regular").or(self.billable)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -286,6 +318,8 @@ async fn record_status(company_id: i64, status: &Status) -> laravel::Result<()> 
             return Ok(());
         };
 
+        Box::pin(save_details(&mut message, next, status)).await?;
+
         // Meta doesn't guarantee order, so a late "delivered" must not overwrite "read". It also repeats itself...
         if message.status == next || next != MessageStatus::Failed && rank(next) <= rank(message.status) {
             return Ok(());
@@ -295,12 +329,43 @@ async fn record_status(company_id: i64, status: &Status) -> laravel::Result<()> 
             let error = status.errors.first();
             let reason = error.map(|error| error.title.clone());
 
-            return campaign_results::record_failure(&mut message, reason, error.and_then(|error| error.code)).await;
+            let code = error.and_then(|error| error.code);
+
+            return Box::pin(campaign_results::record_failure(&mut message, reason, code)).await;
         }
 
-        campaign_results::record_progress(&mut message, next).await
+        Box::pin(campaign_results::record_progress(&mut message, next)).await
     })
     .await
+}
+
+/// Saves when the update happened and how Meta charges for the message, which matters even when the update is late.
+async fn save_details(message: &mut Message, next: MessageStatus, status: &Status) -> laravel::Result<()> {
+    let happened_at = Some(status.happened_at());
+    let at = |is_next: bool, saved: Option<Timestamp>| saved.or(happened_at.filter(|_| is_next));
+
+    update!(message {
+        sent_at: at(next == MessageStatus::Sent, message.sent_at),
+        delivered_at: at(next == MessageStatus::Delivered, message.delivered_at),
+        read_at: at(next == MessageStatus::Read, message.read_at),
+    })
+    .await?;
+
+    let Some(pricing) = status.pricing.as_ref().filter(|_| message.pricing_category.is_none()) else {
+        return Ok(());
+    };
+    let contact = Contact::find_or_fail(message.contact_id).await?;
+
+    update!(message {
+        calling_code: calling_code(&contact.phone),
+        billable: pricing.is_billable(),
+        pricing_category: pricing.category.as_ref().map(|category| category.replace('-', "_")),
+        pricing_type: pricing.kind.clone(),
+        pricing_model: pricing.pricing_model.clone(),
+    })
+    .await?;
+
+    Ok(())
 }
 
 async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profile]) -> laravel::Result<()> {

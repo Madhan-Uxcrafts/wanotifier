@@ -4,8 +4,8 @@ use laravel::model::{create, update};
 use crate::actions::{assignments, outgoing_webhooks, sending_limits};
 use crate::jobs::SendMessage;
 use crate::models::{
-    Arrival, Contact, ContactList, Conversation, Direction, InboxSetting, Message, MessageContent, MessageStatus,
-    MessageTemplate, TemplateValues, User,
+    Arrival, Contact, ContactList, Conversation, Direction, InboxSetting, Message, MessageContent, MessageSource,
+    MessageStatus, MessageTemplate, TemplateValues, User,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -49,20 +49,50 @@ async fn save(contact: &Contact) -> laravel::Result<()> {
     .await
 }
 
-/// Queues a free-form text to the contact. `user` is the team member who wrote it, or `None` for automatic replies.
-pub async fn send_text(contact: &Contact, body: &str, user: Option<&User>) -> laravel::Result<Message> {
-    send_content(contact, MessageContent::text(body), user).await
+/// Who or what sends a message: the team member who wrote it, `None` for auto-replies, or another `MessageSource`.
+pub struct Sender {
+    user_id: Option<u64>,
+    source: MessageSource,
+}
+
+impl From<Option<&User>> for Sender {
+    fn from(user: Option<&User>) -> Self {
+        Sender {
+            user_id: user.map(|user| user.id),
+            source: match user {
+                Some(_) => MessageSource::Inbox,
+                None => MessageSource::AutoReply,
+            },
+        }
+    }
+}
+
+impl From<MessageSource> for Sender {
+    fn from(source: MessageSource) -> Self {
+        Sender { user_id: None, source }
+    }
+}
+
+/// Queues a free-form text to the contact.
+pub async fn send_text(contact: &Contact, body: &str, sender: impl Into<Sender>) -> laravel::Result<Message> {
+    send_content(contact, MessageContent::text(body), sender).await
 }
 
 /// Queues any free-form content to the contact. Check it with `MessageContent::validate` first.
-pub async fn send_content(contact: &Contact, content: MessageContent, user: Option<&User>) -> laravel::Result<Message> {
+pub async fn send_content(
+    contact: &Contact,
+    content: MessageContent,
+    sender: impl Into<Sender>,
+) -> laravel::Result<Message> {
+    let sender = sender.into();
     let body = content.summary();
     let content = (!matches!(content, MessageContent::Text { .. })).then_some(content);
 
     let message = create!(Message {
         company_id: contact.company_id,
         contact: contact,
-        user_id: user.map(|user| user.id),
+        user_id: sender.user_id,
+        source: sender.source,
         direction: Direction::Outbound,
         body: body,
         content: content,
@@ -82,14 +112,14 @@ pub async fn send_content(contact: &Contact, content: MessageContent, user: Opti
 /// Queues an approved template to the contact, which works even after the 24-hour reply window has closed.
 /// `values` may be just the body's variables. Check them with `templates::check_values` first.
 /// Each value may use the contact's own details, and it fails with `MissingDetail` when the contact lacks one.
-/// `user` is `None` when another system sends it through the API.
 /// It counts toward the company's sending limit, and fails with `LimitReached` once that is used up.
 pub async fn send_template(
     contact: &Contact,
     template: &MessageTemplate,
     values: impl Into<TemplateValues>,
-    user: Option<&User>,
+    sender: impl Into<Sender>,
 ) -> laravel::Result<Message> {
+    let sender = sender.into();
     let mut values = values.into();
     let mut contact = contact.clone();
     contact.load(Contact::custom_attributes).await?;
@@ -114,7 +144,8 @@ pub async fn send_template(
         template_params: Json(values.body_params),
         template_header_media_id: values.header_media_id.or(template.header_media_id),
         template_button_params: Json(values.button_params),
-        user_id: user.map(|user| user.id),
+        user_id: sender.user_id,
+        source: sender.source,
         direction: Direction::Outbound,
         status: MessageStatus::Queued,
     })

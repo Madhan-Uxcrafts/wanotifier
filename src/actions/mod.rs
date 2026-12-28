@@ -12,6 +12,8 @@ pub mod invitations;
 pub mod logs;
 pub mod media;
 pub mod outgoing_webhooks;
+pub mod replies;
+pub mod reports;
 pub mod sending_limits;
 mod sequence_rules;
 pub mod sequence_sending;

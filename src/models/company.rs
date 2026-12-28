@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::{
     ApiKey, AutoReply, Automation, Campaign, Contact, ContactImport, ContactList, Conversation, Invitation, MediaFile,
-    Message, MessageTemplate, QuickReply, Sequence, SmartSegment, Tag, Team, Trigger, User, Webhook, WhatsAppAccount,
+    Message, MessagePrice, MessageTemplate, QuickReply, Sequence, SmartSegment, Tag, Team, Trigger, User, Webhook,
+    WhatsAppAccount,
 };
 
 /// First URL segments the app uses itself, so no company may take them as its slug.
@@ -79,6 +80,8 @@ pub struct Company {
     /// The IANA name, such as `Asia/Kolkata`, of the timezone its broadcasts are scheduled in.
     #[default]
     pub timezone: String,
+    /// What its message prices are in, such as `INR`, once it has entered any.
+    pub currency: Option<String>,
     /// When the last message of its broadcasts is due, so the next broadcast starts after it.
     pub broadcasting_until: Option<Timestamp>,
     /// The same for the messages of its sequences, which don't wait for a long broadcast to end.
@@ -108,6 +111,8 @@ pub struct Company {
     pub campaigns: HasMany<Campaign>,
     #[has_many]
     pub messages: HasMany<Message>,
+    #[has_many]
+    pub message_prices: HasMany<MessagePrice>,
     #[has_many]
     pub conversations: HasMany<Conversation>,
     #[has_many]
