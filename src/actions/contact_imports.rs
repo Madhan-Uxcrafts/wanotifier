@@ -5,6 +5,7 @@ use laravel::db;
 use laravel::model::{create, update};
 use laravel::storage;
 
+use crate::actions::sequences;
 use crate::models::{Contact, ContactAttribute, ContactImport, ContactList, ImportColumn, ImportStatus, Tag};
 
 pub const MAX_BYTES: u64 = 16 * 1024 * 1024;
@@ -74,26 +75,30 @@ pub async fn run(mut import: ContactImport) -> laravel::Result<()> {
     .await?;
 
     for chunk in rows.chunks(CHUNK) {
-        let mut skipped = 0;
+        let contacts: Vec<Row> = chunk
+            .iter()
+            .filter_map(|record| Row::read(record, &import.mapping))
+            .collect();
+        let phones: Vec<String> = contacts.iter().map(|row| row.phone.clone()).collect();
 
         db::transaction(async |_| {
-            for record in chunk {
-                let Some(row) = Row::read(record, &import.mapping) else {
-                    skipped += 1;
-                    continue;
-                };
+            Box::pin(sequences::import(import.company_id, &phones, async {
+                let mut saved = Vec::with_capacity(contacts.len());
+                for row in contacts {
+                    let contact = save(&import, row).await?;
+                    list.contacts().attach_missing(&contact).await?;
+                    contact.tags().attach_missing(&tag_ids).await?;
+                    saved.push(contact.id);
+                }
 
-                let contact = save(&import, row).await?;
-                list.contacts().attach_missing(&contact).await?;
-                contact.tags().attach_missing(&tag_ids).await?;
-            }
-
-            Ok(())
+                Ok(saved)
+            }))
+            .await
         })
         .await?;
 
         let processed = import.processed + i64::try_from(chunk.len())?;
-        let skipped = import.skipped + skipped;
+        let skipped = import.skipped + i64::try_from(chunk.len() - phones.len())?;
         update!(import { processed, skipped }).await?;
     }
 

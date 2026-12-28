@@ -3,6 +3,7 @@ use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
+use crate::actions::sequences;
 use crate::models::Company;
 
 #[laravel::input(fills = Company)]
@@ -22,6 +23,7 @@ pub async fn update(mut company: Company, Valid(input): Valid<CompanySettings>) 
     }
 
     update!(company { ..input }).await?;
+    sequences::plan_company_again(company.id).await?;
 
     inertia::flash("success", "Settings saved.")?;
 

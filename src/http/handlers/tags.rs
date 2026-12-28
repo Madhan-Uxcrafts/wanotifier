@@ -3,7 +3,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 
 use crate::http::handlers::contacts::tags_in;
-use crate::models::{Campaign, Company, SegmentField, SmartSegment, TAG_COLORS, Tag};
+use crate::models::{Campaign, Company, SegmentField, Sequence, SmartSegment, TAG_COLORS, Tag};
 
 #[laravel::input(fills = Tag)]
 #[validate(authenticated)]
@@ -63,6 +63,14 @@ pub async fn destroy(company: Company, tag: Tag) -> laravel::Result<Redirect> {
         inertia::flash(
             "error",
             format!("The broadcast “{}” uses this tag. Change it first.", campaign.title),
+        )?;
+        return Ok(redirect!(index, &company));
+    }
+
+    if let Some(sequence) = Sequence::using(company.id, SegmentField::Tag, tag.id).await? {
+        inertia::flash(
+            "error",
+            format!("The sequence “{}” uses this tag. Change it first.", sequence.name),
         )?;
         return Ok(redirect!(index, &company));
     }

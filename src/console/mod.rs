@@ -6,7 +6,9 @@ mod super_admin;
 use laravel::console::Console;
 use laravel::schedule::{self, Schedule};
 
-use crate::actions::{automations, campaign_retries, campaign_summaries, campaigns, logs, unread_notices};
+use crate::actions::{
+    automations, campaign_retries, campaign_summaries, campaigns, logs, sequence_sending, unread_notices,
+};
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
@@ -27,6 +29,11 @@ fn schedule(schedule: &mut Schedule) {
         .name("send-unread-notices")
         .every_minute()
         .on_one_runner();
+    schedule
+        .call(run_sequences)
+        .name("run-sequences")
+        .every_minute()
+        .on_one_runner();
 }
 
 /// Starts scheduled broadcasts, retries failed messages and sends summaries. Each step checks the database for what is
@@ -37,6 +44,20 @@ pub async fn run_broadcasts() -> laravel::Result<()> {
         campaigns::queue_forgotten().await,
         campaign_retries::retry_due().await,
         campaign_summaries::send_due().await,
+    ] {
+        if let Err(error) = step {
+            laravel::report(error);
+        }
+    }
+
+    Ok(())
+}
+
+/// Sends the sequence messages that are due. Like broadcasts, running it twice at once, or late, does nothing twice.
+pub async fn run_sequences() -> laravel::Result<()> {
+    for step in [
+        sequence_sending::queue_forgotten().await,
+        sequence_sending::send_due().await,
     ] {
         if let Err(error) = step {
             laravel::report(error);
