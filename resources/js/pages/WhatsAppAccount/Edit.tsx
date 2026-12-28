@@ -8,6 +8,7 @@ import AppLayout from '@/layouts/AppLayout';
 interface WhatsAppAccount {
     phone_number_id: string;
     business_account_id: string;
+    app_id: string | null;
     verify_token: string;
 }
 
@@ -16,6 +17,7 @@ export default function Edit({ account, webhook_url }: { account: WhatsAppAccoun
     const { data, setData, put, processing, errors, reset } = useForm({
         phone_number_id: account?.phone_number_id ?? '',
         business_account_id: account?.business_account_id ?? '',
+        app_id: account?.app_id ?? '',
         access_token: '',
         app_secret: '',
     });
@@ -65,6 +67,17 @@ export default function Edit({ account, webhook_url }: { account: WhatsAppAccoun
                                 inputMode="numeric"
                                 value={data.business_account_id}
                                 onChange={(event) => setData('business_account_id', event.target.value)}
+                            />
+                        </Field>
+                        <Field
+                            label="App ID (optional)"
+                            error={errors.app_id}
+                            hint="Needed to submit templates that have an image, video or document header."
+                        >
+                            <Input
+                                inputMode="numeric"
+                                value={data.app_id}
+                                onChange={(event) => setData('app_id', event.target.value)}
                             />
                         </Field>
                         <Field label="Access token" error={errors.access_token} hint={secretHint}>

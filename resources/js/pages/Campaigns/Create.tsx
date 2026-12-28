@@ -1,10 +1,12 @@
 import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
+import { useMediaFiles } from '@/components/media';
+import { HeaderAndButtonValues, TemplatePreview, startingValues } from '@/components/templates';
 import { Button, Card, EmptyState, Field, Input, LinkButton, MessagePreview, Select } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
-import { type ContactList, type MessageTemplate, type SmartSegment, renderBody, variableCount } from '@/types';
+import { type ContactList, type MessageTemplate, type SmartSegment, variableCount } from '@/types';
 
 interface Props {
     templates: MessageTemplate[];
@@ -14,10 +16,11 @@ interface Props {
 
 export default function Create({ templates, lists, segments }: Props) {
     const { path } = useCompany();
+    const { files, remember } = useMediaFiles([]);
     const { data, setData, post, processing, errors } = useForm({
         title: '',
         message_template_id: '',
-        body_params: [] as string[],
+        ...startingValues(undefined),
         contact_list_ids: [] as number[],
         smart_segment_ids: [] as number[],
     });
@@ -34,6 +37,7 @@ export default function Create({ templates, lists, segments }: Props) {
 
         setData((current) => ({
             ...current,
+            ...startingValues(chosen),
             message_template_id: id,
             body_params: Array.from({ length: count }, (_, index) => current.body_params[index] ?? ''),
         }));
@@ -132,6 +136,17 @@ export default function Create({ templates, lists, segments }: Props) {
                                 </div>
                             )}
 
+                            {template && (
+                                <HeaderAndButtonValues
+                                    template={template}
+                                    values={data}
+                                    errors={fieldErrors}
+                                    files={files}
+                                    onUpload={remember}
+                                    onChange={(changes) => setData((current) => ({ ...current, ...changes }))}
+                                />
+                            )}
+
                             <fieldset className="space-y-2">
                                 <legend className="text-sm font-medium text-slate-700">Send to lists</legend>
                                 <div className="flex flex-wrap gap-2">
@@ -194,12 +209,11 @@ export default function Create({ templates, lists, segments }: Props) {
 
                 <div className="lg:sticky lg:top-6 lg:self-start">
                     <Card title="Preview">
-                        <MessagePreview
-                            header={template?.header_text}
-                            body={template ? renderBody(template.body, data.body_params) : ''}
-                            footer={template?.footer}
-                            buttons={template?.buttons}
-                        />
+                        {template ? (
+                            <TemplatePreview template={template} values={data} files={files} />
+                        ) : (
+                            <MessagePreview body="" />
+                        )}
                     </Card>
                 </div>
             </div>

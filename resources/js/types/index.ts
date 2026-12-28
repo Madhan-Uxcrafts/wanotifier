@@ -1,3 +1,5 @@
+import type { MediaKind, MessageContent, ReceivedContent, TemplateValues } from './messages';
+
 export type Role = 'owner' | 'admin' | 'agent';
 
 export interface User {
@@ -59,12 +61,13 @@ export interface Contact {
 
 export type TemplateCategory = 'marketing' | 'utility' | 'authentication';
 export type TemplateStatus = 'draft' | 'pending' | 'approved' | 'rejected';
-export type ButtonKind = 'quick_reply' | 'url' | 'phone_number';
+export type ButtonKind = 'quick_reply' | 'url' | 'phone_number' | 'copy_code';
 
 export interface TemplateButton {
     kind: ButtonKind;
     text: string;
     value: string | null;
+    example: string | null;
 }
 
 export interface MessageTemplate {
@@ -73,6 +76,8 @@ export interface MessageTemplate {
     category: TemplateCategory;
     language: string;
     header_text: string | null;
+    header_media_kind: MediaKind | null;
+    header_media_id: number | null;
     body: string;
     footer: string | null;
     buttons: TemplateButton[];
@@ -88,6 +93,10 @@ export interface Message {
     id: number;
     direction: 'outbound' | 'inbound';
     body: string;
+    content: MessageContent | null;
+    received: ReceivedContent | null;
+    template_header_media_id: number | null;
+    campaign_id: number | null;
     status: MessageStatus;
     error: string | null;
     created_at: string;
@@ -102,6 +111,8 @@ export interface Campaign {
     title: string;
     message_template_id: number;
     body_params: string[];
+    header_media_id: number | null;
+    button_params: string[];
     launched_at: string | null;
     created_at: string;
     message_template?: MessageTemplate;
@@ -162,10 +173,21 @@ export type MatchType = 'exact' | 'contains';
 
 export interface AutoReply {
     id: number;
-    keyword: string;
+    keywords: string[];
     match_type: MatchType;
-    reply: string;
+    content: MessageContent | null;
+    message_template_id: number | null;
+    template_values: TemplateValues | null;
     active: boolean;
+    runs_count?: number;
+    message_template?: MessageTemplate | null;
+}
+
+export interface AutoReplyRun {
+    id: number;
+    error: string | null;
+    created_at: string;
+    contact?: Contact | null;
 }
 
 export function formatTime(value: string): string {

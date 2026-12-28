@@ -2,6 +2,8 @@ import { router, useForm } from '@inertiajs/react';
 import { type FormEvent, useRef, useState } from 'react';
 
 import { Avatar, ContactForm } from '@/components/contacts';
+import { useMediaFiles } from '@/components/media';
+import { BodyVariables, HeaderAndButtonValues, TemplatePreview, startingValues } from '@/components/templates';
 import {
     Badge,
     Button,
@@ -11,7 +13,6 @@ import {
     Field,
     Input,
     LinkButton,
-    MessagePreview,
     PageSize,
     Pagination,
     Select,
@@ -20,16 +21,7 @@ import {
 } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
-import {
-    type Contact,
-    type ContactList,
-    type MessageTemplate,
-    type Paginator,
-    type Tag,
-    formatDay,
-    renderBody,
-    variableCount,
-} from '@/types';
+import { type Contact, type ContactList, type MessageTemplate, type Paginator, type Tag, formatDay } from '@/types';
 
 type Sort = 'status' | 'created' | 'modified';
 
@@ -555,19 +547,17 @@ function TemplateDialog({
     onClose: () => void;
 }) {
     const { path } = useCompany();
+    const { files, remember } = useMediaFiles([]);
     const { data, setData, post, processing, errors } = useForm({
         message_template_id: '',
-        body_params: [] as string[],
+        ...startingValues(undefined),
     });
     const fieldErrors = errors as Record<string, string | undefined>;
     const template = templates.find((item) => String(item.id) === data.message_template_id);
 
     function choose(id: string) {
         const chosen = templates.find((item) => String(item.id) === id);
-        setData({
-            message_template_id: id,
-            body_params: Array.from({ length: chosen ? variableCount(chosen.body) : 0 }, () => ''),
-        });
+        setData({ message_template_id: id, ...startingValues(chosen) });
     }
 
     function submit(event: FormEvent) {
@@ -593,33 +583,23 @@ function TemplateDialog({
                             ))}
                         </Select>
                     </Field>
-                    {data.body_params.map((value, index) => (
-                        <Field
-                            key={index}
-                            label={`Variable {{${index + 1}}}`}
-                            error={fieldErrors[`body_params.${index}`]}
-                        >
-                            <Input
-                                value={value}
-                                onChange={(event) =>
-                                    setData(
-                                        'body_params',
-                                        data.body_params.map((item, position) =>
-                                            position === index ? event.target.value : item,
-                                        ),
-                                    )
-                                }
-                            />
-                        </Field>
-                    ))}
-                    {errors.body_params && <p className="text-xs text-rose-600">{errors.body_params}</p>}
+                    <BodyVariables
+                        values={data}
+                        errors={fieldErrors}
+                        onChange={(changes) => setData((current) => ({ ...current, ...changes }))}
+                    />
                     {template && (
-                        <MessagePreview
-                            header={template.header_text}
-                            body={renderBody(template.body, data.body_params)}
-                            footer={template.footer}
-                            buttons={template.buttons}
-                        />
+                        <>
+                            <HeaderAndButtonValues
+                                template={template}
+                                values={data}
+                                errors={fieldErrors}
+                                files={files}
+                                onUpload={remember}
+                                onChange={(changes) => setData((current) => ({ ...current, ...changes }))}
+                            />
+                            <TemplatePreview template={template} values={data} files={files} />
+                        </>
                     )}
                     <div className="flex justify-end gap-2">
                         <Button type="button" variant="secondary" onClick={onClose}>

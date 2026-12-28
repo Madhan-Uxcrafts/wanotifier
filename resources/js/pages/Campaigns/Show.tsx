@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 
-import { Badge, Button, Card, EmptyState, MessagePreview } from '@/components/ui';
+import { TemplatePreview } from '@/components/templates';
+import { Badge, Button, Card, EmptyState } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import {
@@ -11,7 +12,6 @@ import {
     type MessageTemplate,
     type SmartSegment,
     formatDate,
-    renderBody,
 } from '@/types';
 
 interface Props {
@@ -133,12 +133,7 @@ export default function Show({
                 </div>
 
                 <Card title="Message">
-                    <MessagePreview
-                        header={template.header_text}
-                        body={renderBody(template.body, campaign.body_params)}
-                        footer={template.footer}
-                        buttons={template.buttons}
-                    />
+                    <TemplatePreview template={template} values={campaign} />
                     <dl className="mt-4 space-y-1 text-sm">
                         <div className="flex justify-between gap-4">
                             <dt className="text-slate-500">Template</dt>

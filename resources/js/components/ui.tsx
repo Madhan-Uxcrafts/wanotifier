@@ -279,11 +279,13 @@ export function Pagination<T>({ paginator }: { paginator: Paginator<T> }) {
 
 /** A WhatsApp-style chat bubble that previews how a template will look on the recipient's phone. */
 export function MessagePreview({
+    media,
     header,
     body,
     footer,
     buttons,
 }: {
+    media?: ReactNode;
     header?: string | null;
     body: string;
     footer?: string | null;
@@ -293,6 +295,7 @@ export function MessagePreview({
         <div className="rounded-xl bg-[#e5ddd5] p-4">
             <div className="max-w-xs space-y-1">
                 <div className="rounded-lg rounded-tl-none bg-white p-3 text-sm text-slate-900 shadow-xs">
+                    {media && <div className="mb-2">{media}</div>}
                     {header && <p className="mb-1 font-semibold">{header}</p>}
                     <p
                         className="whitespace-pre-wrap"
