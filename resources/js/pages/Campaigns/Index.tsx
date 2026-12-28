@@ -3,9 +3,9 @@ import { Link } from '@inertiajs/react';
 import { Badge, Card, EmptyState, LinkButton } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
-import { type Campaign, formatDate } from '@/types';
+import { type Campaign, campaignState, formatDate, formatInTimezone } from '@/types';
 
-export default function Index({ campaigns }: { campaigns: Campaign[] }) {
+export default function Index({ campaigns, timezone }: { campaigns: Campaign[]; timezone: string }) {
     const { company, path } = useCompany();
     return (
         <AppLayout
@@ -31,10 +31,17 @@ export default function Index({ campaigns }: { campaigns: Campaign[] }) {
                                     <p className="text-xs text-slate-500">
                                         {campaign.message_template?.name} · {campaign.messages_count ?? 0} messages
                                     </p>
+                                    {campaign.launch_error && (
+                                        <p className="mt-1 text-xs text-rose-600">{campaign.launch_error}</p>
+                                    )}
                                 </div>
                                 <div className="text-right text-xs text-slate-500">
-                                    <Badge status={campaign.launched_at ? 'sent' : 'not sent'} />
-                                    <p className="mt-1">{formatDate(campaign.launched_at ?? campaign.created_at)}</p>
+                                    <Badge status={campaignState(campaign)} />
+                                    <p className="mt-1">
+                                        {!campaign.launched_at && campaign.scheduled_at
+                                            ? formatInTimezone(campaign.scheduled_at, timezone)
+                                            : formatDate(campaign.launched_at ?? campaign.created_at)}
+                                    </p>
                                 </div>
                             </li>
                         ))}

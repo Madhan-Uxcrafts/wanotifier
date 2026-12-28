@@ -26,7 +26,7 @@ pub use contact_import::{ContactImport, ImportColumn, ImportStatus};
 pub use contact_list::{ContactList, ContactListFactory};
 pub use conversation::{Conversation, ConversationFactory, ConversationStatus};
 pub use invitation::Invitation;
-pub use message::{Direction, Message, MessageStatus};
+pub use message::{Direction, Message, MessageStatus, PastFailure};
 pub use message_template::{
     ButtonKind, MessageTemplate, MessageTemplateFactory, TemplateButton, TemplateCategory, TemplateStatus,
 };

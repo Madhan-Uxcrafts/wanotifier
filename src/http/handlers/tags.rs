@@ -3,7 +3,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 
 use crate::http::handlers::contacts::tags_in;
-use crate::models::{Company, SegmentField, SmartSegment, TAG_COLORS, Tag};
+use crate::models::{Campaign, Company, SegmentField, SmartSegment, TAG_COLORS, Tag};
 
 #[laravel::input(fills = Tag)]
 #[validate(authenticated)]
@@ -54,6 +54,15 @@ pub async fn destroy(company: Company, tag: Tag) -> laravel::Result<Redirect> {
         inertia::flash(
             "error",
             format!("The smart segment “{}” uses this tag. Change it first.", segment.name),
+        )?;
+        return Ok(redirect!(index, &company));
+    }
+
+    // Without the tag, the broadcast would reach more people than it was meant for...
+    if let Some(campaign) = Campaign::waiting_with_tag(&tag).await? {
+        inertia::flash(
+            "error",
+            format!("The broadcast “{}” uses this tag. Change it first.", campaign.title),
         )?;
         return Ok(redirect!(index, &company));
     }

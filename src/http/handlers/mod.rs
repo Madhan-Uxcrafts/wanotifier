@@ -1,7 +1,11 @@
 pub mod admin;
 pub mod auto_replies;
+pub mod campaign_audiences;
+pub mod campaign_exports;
 pub mod campaign_launches;
+pub mod campaign_schedules;
 pub mod campaigns;
+pub mod company_settings;
 pub mod contact_bulk_actions;
 pub mod contact_exports;
 pub mod contact_imports;

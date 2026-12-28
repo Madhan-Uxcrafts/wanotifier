@@ -3,7 +3,7 @@ import { Link } from '@inertiajs/react';
 import { Badge, Card, EmptyState, LinkButton } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
-import { type Campaign, formatDate } from '@/types';
+import { type Campaign, campaignState, formatDate } from '@/types';
 
 interface Props {
     stats: {
@@ -73,7 +73,7 @@ export default function Dashboard({ stats, campaigns }: Props) {
                                     </p>
                                 </div>
                                 <div className="text-right text-xs text-slate-500">
-                                    <Badge status={campaign.launched_at ? 'sent' : 'draft'} />
+                                    <Badge status={campaignState(campaign)} />
                                     <p className="mt-1">{formatDate(campaign.launched_at ?? campaign.created_at)}</p>
                                 </div>
                             </li>

@@ -3,8 +3,9 @@ use laravel::model::update;
 use laravel::prelude::*;
 use laravel::queue::{Attempt, Queueable, job};
 
+use crate::actions::campaign_results::{is_temporary, record_failure, record_progress};
 use crate::models::{Company, Contact, Direction, Message, MessageStatus, MessageTemplate, WhatsAppAccount};
-use crate::services::whatsapp;
+use crate::services::whatsapp::{self, WhatsAppError};
 
 const TRIES: u32 = 3;
 
@@ -37,13 +38,7 @@ async fn send(mut message: Message, attempt: &Attempt) -> laravel::Result<()> {
 
     let contact = Contact::find_or_fail(message.contact_id).await?;
     if let Some(reason) = reason_to_skip(&message, &contact).await? {
-        update!(message {
-            status: MessageStatus::Failed,
-            error: reason
-        })
-        .await?;
-
-        return Ok(());
+        return record_failure(&mut message, Some(reason.to_owned()), None).await;
     }
 
     match deliver(&message, &contact).await {
@@ -54,24 +49,33 @@ async fn send(mut message: Message, attempt: &Attempt) -> laravel::Result<()> {
                 error: None::<String>,
             })
             .await?;
+
+            // Saved separately, so that nothing that goes wrong here makes it look unsent...
+            record_progress(&mut message, MessageStatus::Sent).await
         }
-        Err(error) if attempt.number() < TRIES => return Err(error),
         Err(error) => {
-            update!(message {
-                status: MessageStatus::Failed,
-                error: error.to_string()
-            })
-            .await?;
+            let code = match error.downcast_ref::<WhatsAppError>() {
+                Some(WhatsAppError::Rejected(_, code)) => *code,
+                _ => None,
+            };
+            if attempt.number() < TRIES && code.is_none_or(is_temporary) {
+                return Err(error);
+            }
+
+            record_failure(&mut message, Some(error.to_string()), code).await
         }
     }
-
-    Ok(())
 }
 
 /// Things that can change while a message waits in the queue.
 async fn reason_to_skip(message: &Message, contact: &Contact) -> laravel::Result<Option<&'static str>> {
     if message.campaign_id.is_some() && !contact.subscribed {
         return Ok(Some("This contact opted out before the broadcast reached them."));
+    }
+    if message.campaign_id.is_some() && message.template_params.iter().any(|param| param.trim().is_empty()) {
+        return Ok(Some(
+            "This contact lacks a detail that the message needs, and the broadcast has nothing to say instead.",
+        ));
     }
 
     let company = Company::find_or_fail(message.company_id).await?;

@@ -70,7 +70,7 @@ pub async fn show(company: Company, Query(options): Query<ExportOptions>) -> lar
 }
 
 /// Contacts choose their own WhatsApp names, so a leading `=` or similar must not run as a spreadsheet formula...
-fn inert(cell: String) -> String {
+pub(super) fn inert(cell: String) -> String {
     if cell.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         format!("'{cell}")
     } else {

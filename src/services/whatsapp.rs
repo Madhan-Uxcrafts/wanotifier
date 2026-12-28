@@ -13,7 +13,7 @@ pub enum WhatsAppError {
     NotConnected,
 
     #[error("WhatsApp rejected the request: {0}")]
-    Rejected(String),
+    Rejected(String, Option<i64>),
 }
 
 /// Sends an approved template to one phone number and returns WhatsApp's message ID.
@@ -231,7 +231,7 @@ fn rejection(error: &Value) -> WhatsAppError {
         .or_else(|| error["error"]["message"].as_str())
         .unwrap_or("unknown error");
 
-    WhatsAppError::Rejected(message.to_owned())
+    WhatsAppError::Rejected(message.to_owned(), error["error"]["code"].as_i64())
 }
 
 fn message_id(response: SendResponse) -> laravel::Result<String> {
@@ -240,7 +240,7 @@ fn message_id(response: SendResponse) -> laravel::Result<String> {
         .into_iter()
         .next()
         .map(|message| message.id)
-        .ok_or_else(|| WhatsAppError::Rejected("no message ID in the response".into()).into())
+        .ok_or_else(|| WhatsAppError::Rejected("no message ID in the response".into(), None).into())
 }
 
 fn category_name(category: TemplateCategory) -> &'static str {

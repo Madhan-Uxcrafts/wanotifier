@@ -204,6 +204,7 @@ const statusStyles: Record<
     | 'unsubscribed'
     | 'sending'
     | 'not sent'
+    | 'scheduled'
     | 'active'
     | 'paused'
     | 'processing'
@@ -223,7 +224,8 @@ const statusStyles: Record<
     subscribed: 'bg-emerald-100 text-emerald-800',
     unsubscribed: 'bg-slate-100 text-slate-600',
     sending: 'bg-sky-100 text-sky-800',
-    'not sent': 'bg-slate-100 text-slate-700',
+    'not sent': 'bg-rose-100 text-rose-800',
+    scheduled: 'bg-amber-100 text-amber-800',
     open: 'bg-emerald-100 text-emerald-800',
     closed: 'bg-slate-100 text-slate-600',
     active: 'bg-emerald-100 text-emerald-800',

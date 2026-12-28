@@ -1,0 +1,21 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>{{ title }}</h1>
+    <p>Your broadcast from {{ company }} went to {{ recipients }} contact{{ "" if recipients == 1 else "s" }}. This is where each message stands now.</p>
+
+    <p>
+        Read: {{ read }}<br>
+        Delivered, not read yet: {{ delivered }}<br>
+        Sent, not delivered yet: {{ sent }}<br>
+        Failed: {{ failed }}{% if queued %}<br>
+        Never left the queue: {{ queued }}{% endif %}
+    </p>
+
+    {{ mail.button("See the results", url) }}
+{% endblock %}
+
+{% block subcopy %}
+    {% call mail.subcopy() %}If the button doesn't work, paste this URL into your browser: <a href="{{ url }}">{{ url }}</a>{% endcall %}
+{% endblock %}

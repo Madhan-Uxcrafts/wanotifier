@@ -5,11 +5,11 @@ use laravel::rate_limit::Limit;
 use laravel::routing::resource;
 
 use crate::http::handlers::{
-    admin, auto_replies, campaign_launches, campaigns, contact_bulk_actions, contact_exports, contact_imports,
-    contact_lists, contact_template_messages, contacts, conversation_replies, conversations, dashboard,
-    email_verifications, home, invitation_acceptances, invitations, invited_accounts, members, message_templates,
-    password_reset_links, password_resets, registrations, sessions, smart_segment_previews, smart_segments, tags,
-    template_submissions, template_syncs, whatsapp_account,
+    admin, auto_replies, campaign_audiences, campaign_exports, campaign_launches, campaign_schedules, campaigns,
+    company_settings, contact_bulk_actions, contact_exports, contact_imports, contact_lists, contact_template_messages,
+    contacts, conversation_replies, conversations, dashboard, email_verifications, home, invitation_acceptances,
+    invitations, invited_accounts, members, message_templates, password_reset_links, password_resets, registrations,
+    sessions, smart_segment_previews, smart_segments, tags, template_submissions, template_syncs, whatsapp_account,
 };
 use crate::http::middleware::{
     ensure_company_manager, ensure_company_member, ensure_company_owner, ensure_super_admin,
@@ -118,10 +118,15 @@ fn manager_routes(route: &mut Router) {
         template_submissions::store,
     );
 
-    resource!(campaigns::{create, store, destroy});
+    route.post("/campaigns/audience", campaign_audiences::store);
+    resource!(campaigns::{create, store, edit, update, destroy});
     route.post("/campaigns/{campaign}/launch", campaign_launches::store);
+    route.delete("/campaigns/{campaign}/schedule", campaign_schedules::destroy);
+    route.get("/campaigns/{campaign}/export", campaign_exports::show);
 
     resource!(auto_replies::{create, store, edit, update, destroy});
+
+    resource!(company_settings::{edit, update}).single();
 
     route.get("/members", members::index);
     route.put("/members/{user}", members::update);
