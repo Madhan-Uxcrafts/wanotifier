@@ -58,6 +58,7 @@ export default function Edit({ account, webhook_url }: { account: WhatsAppAccoun
                         <Field label="Phone number ID" error={errors.phone_number_id}>
                             <Input
                                 inputMode="numeric"
+                                autoComplete="off"
                                 value={data.phone_number_id}
                                 onChange={(event) => setData('phone_number_id', event.target.value)}
                             />
@@ -65,6 +66,7 @@ export default function Edit({ account, webhook_url }: { account: WhatsAppAccoun
                         <Field label="WhatsApp Business account ID" error={errors.business_account_id}>
                             <Input
                                 inputMode="numeric"
+                                autoComplete="off"
                                 value={data.business_account_id}
                                 onChange={(event) => setData('business_account_id', event.target.value)}
                             />
@@ -76,6 +78,7 @@ export default function Edit({ account, webhook_url }: { account: WhatsAppAccoun
                         >
                             <Input
                                 inputMode="numeric"
+                                autoComplete="off"
                                 value={data.app_id}
                                 onChange={(event) => setData('app_id', event.target.value)}
                             />
@@ -83,7 +86,7 @@ export default function Edit({ account, webhook_url }: { account: WhatsAppAccoun
                         <Field label="Access token" error={errors.access_token} hint={secretHint}>
                             <Input
                                 type="password"
-                                autoComplete="off"
+                                autoComplete="new-password"
                                 value={data.access_token}
                                 onChange={(event) => setData('access_token', event.target.value)}
                             />
@@ -91,7 +94,7 @@ export default function Edit({ account, webhook_url }: { account: WhatsAppAccoun
                         <Field label="App secret" error={errors.app_secret} hint={secretHint}>
                             <Input
                                 type="password"
-                                autoComplete="off"
+                                autoComplete="new-password"
                                 value={data.app_secret}
                                 onChange={(event) => setData('app_secret', event.target.value)}
                             />
