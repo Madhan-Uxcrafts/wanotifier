@@ -448,7 +448,7 @@ async fn a_broadcast_sends_the_templates_file_and_values(app: Application) -> la
 
     let message = Message::query().first_or_fail().await?;
     assert_eq!(message.template_header_media_id, Some(chosen.id));
-    assert_eq!(*message.template_button_params, [contact.phone]);
+    assert_eq!(*message.template_button_params, [contact.phone.unwrap()]);
 
     Ok(())
 }

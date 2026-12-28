@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 
 import { CodeBlock, CopyField, prettyJson } from '@/components/code';
+import { whatsAppHandle } from '@/components/contacts';
 import { Badge, Button, Card, EmptyState, LinkButton, Pagination } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
@@ -62,7 +63,7 @@ export default function Show({ trigger, url, template, contact, list, requests }
             case 'request':
                 return 'People named in the request';
             case 'contact':
-                return contact ? `${contact.name} (+${contact.phone})` : 'A contact that was deleted';
+                return contact ? `${contact.name} (${whatsAppHandle(contact)})` : 'A contact that was deleted';
             case 'list':
                 return list ? `Everyone subscribed in ${list.name}` : 'A list that was deleted';
         }

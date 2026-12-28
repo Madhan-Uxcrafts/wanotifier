@@ -2,6 +2,7 @@ import { Link, router, useForm, usePage, usePoll } from '@inertiajs/react';
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
 import { ContentEditor, ContentPreview, contentButtons } from '@/components/content';
+import { whatsAppHandle } from '@/components/contacts';
 import { MediaView, useMediaFiles } from '@/components/media';
 import { BodyVariables, HeaderAndButtonValues, TemplatePreview, startingValues } from '@/components/templates';
 import { Badge, Button, Card, Field, Select, TagPill, Textarea } from '@/components/ui';
@@ -171,7 +172,7 @@ export default function Show({
                         <dl className="space-y-3 text-sm">
                             <div>
                                 <dt className="text-xs text-slate-500">WhatsApp</dt>
-                                <dd className="tabular-nums">+{contact.phone}</dd>
+                                <dd className="tabular-nums">{whatsAppHandle(contact)}</dd>
                             </div>
                             {contact.email && (
                                 <div>

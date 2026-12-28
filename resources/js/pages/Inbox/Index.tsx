@@ -1,6 +1,7 @@
 import { Link, router, usePoll } from '@inertiajs/react';
 import { type FormEvent, useState } from 'react';
 
+import { whatsAppHandle } from '@/components/contacts';
 import { Card, EmptyState, Input, Pagination, Select, TagPill } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
@@ -174,7 +175,7 @@ export default function Index({ conversations, counts, users, teams, lists, tags
                                                     >
                                                         {contact?.name}
                                                         <span className="ml-2 font-normal text-slate-400 tabular-nums">
-                                                            +{contact?.phone}
+                                                            {contact && whatsAppHandle(contact)}
                                                         </span>
                                                     </p>
                                                     <span className="shrink-0 text-xs text-slate-500">

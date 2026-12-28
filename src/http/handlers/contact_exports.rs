@@ -53,7 +53,7 @@ pub async fn show(company: Company, Query(options): Query<ExportOptions>) -> lar
         let details = [
             contact.first_name().to_owned(),
             contact.last_name.clone().unwrap_or_default(),
-            contact.phone.clone(),
+            contact.phone.clone().unwrap_or_default(),
             contact.email.clone().unwrap_or_default(),
             status.to_owned(),
             lists.join(", "),

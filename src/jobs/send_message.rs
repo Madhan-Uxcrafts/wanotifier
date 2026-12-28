@@ -133,7 +133,7 @@ async fn deliver(message: &Message, contact: &Contact) -> laravel::Result<String
 
             whatsapp::send_template(
                 &account,
-                &contact.phone,
+                contact,
                 &template,
                 header.as_ref(),
                 &message.template_params,
@@ -151,7 +151,7 @@ async fn deliver(message: &Message, contact: &Contact) -> laravel::Result<String
                 None => None,
             };
 
-            whatsapp::send_content(&account, &contact.phone, &content, file.as_ref()).await
+            whatsapp::send_content(&account, contact, &content, file.as_ref()).await
         }
     }
 }

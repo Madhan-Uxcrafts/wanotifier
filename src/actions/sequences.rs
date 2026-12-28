@@ -123,6 +123,25 @@ pub async fn stop(enrollments: Builder<SequenceEnrollment>, reason: StopReason) 
     .await
 }
 
+/// Hands the enrollments of `from` to `into`, who can't be in the same sequence twice at once.
+pub async fn move_enrollments(from: &Contact, into: &Contact) -> laravel::Result<()> {
+    let of = |contact: &Contact| SequenceEnrollment::query().filter(SequenceEnrollment::contact_id.eq(contact.id));
+
+    let current = of(into)
+        .filter(SequenceEnrollment::in_progress())
+        .pluck(SequenceEnrollment::sequence_id)
+        .await?;
+    stop(
+        of(from).filter(SequenceEnrollment::sequence_id.is_in(current)),
+        StopReason::Removed,
+    )
+    .await?;
+    update!(of(from).filter(SequenceEnrollment::in_progress()) { active_contact_id: into.id }).await?;
+    update!(of(from) { contact_id: into.id }).await?;
+
+    Ok(())
+}
+
 async fn stop_contacts(sequence: &Sequence, contact_ids: &[i64], reason: StopReason) -> laravel::Result<()> {
     for ids in contact_ids.chunks(CHUNK) {
         stop(

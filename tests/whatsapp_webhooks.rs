@@ -557,3 +557,47 @@ async fn keywords_are_not_answered_after_unsubscribing(app: Application) -> lara
 
     Ok(())
 }
+
+#[laravel::test]
+async fn delivery_updates_without_a_conversation_are_recorded(app: Application) -> laravel::Result<()> {
+    let company = connected_company("1001").await?;
+    let message = create!(Message {
+        company: &company,
+        contact: Contact::factory().recycle(&company),
+        direction: Direction::Outbound,
+        body: "Hello",
+        status: MessageStatus::Sent,
+        wa_message_id: "wamid.voice",
+    })
+    .await?;
+    let update = |status: &str| {
+        json!({
+            "id": "wamid.voice",
+            "status": status,
+            "timestamp": "1798450000",
+            "recipient_id": "919876543210",
+            "recipient_user_id": "IN.13491208655302741918",
+        })
+    };
+    let mut delivered = update("delivered");
+    delivered["pricing"] = json!({
+        "billable": false,
+        "pricing_model": "PMP",
+        "type": "free_customer_service",
+        "category": "service",
+        "subtype": "free_tier",
+    });
+
+    for status in [delivered, update("read"), update("played")] {
+        deliver(&app, &company, messages_change(json!({ "statuses": [status] })))
+            .await
+            .assert_ok();
+    }
+
+    let message = Message::find_or_fail(message.id).await?;
+    assert_eq!(message.status, MessageStatus::Read);
+    assert_eq!(message.billable, Some(false));
+    assert_eq!(message.pricing_category.as_deref(), Some("service"));
+
+    Ok(())
+}

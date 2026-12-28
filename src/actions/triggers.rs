@@ -214,10 +214,10 @@ struct Recipients {
 }
 
 impl Recipients {
-    fn skip(&mut self, phone: &str, reason: impl Into<String>) {
+    fn skip(&mut self, phone: Option<&str>, reason: impl Into<String>) {
         self.skipped += 1;
         self.results.push(RecipientResult {
-            phone: phone.to_owned(),
+            phone: phone.unwrap_or_default().to_owned(),
             skipped: Some(reason.into()),
         });
     }
@@ -225,18 +225,21 @@ impl Recipients {
     /// Queues the message, unless the contact opted out or a value is missing.
     fn add(&mut self, contact: Contact, variables: &[TriggerVariable], person: &Value, body: &Value) {
         if !contact.subscribed {
-            return self.skip(&contact.phone, "This contact is unsubscribed.");
+            return self.skip(contact.phone.as_deref(), "This contact is unsubscribed.");
         }
 
         match values(variables, &contact, person, body) {
             Ok(params) => {
                 self.results.push(RecipientResult {
-                    phone: contact.phone.clone(),
+                    phone: contact.phone.clone().unwrap_or_default(),
                     skipped: None,
                 });
                 self.messages.push((contact, params));
             }
-            Err(position) => self.skip(&contact.phone, format!("There is no value for {{{{{position}}}}}.")),
+            Err(position) => self.skip(
+                contact.phone.as_deref(),
+                format!("There is no value for {{{{{position}}}}}."),
+            ),
         }
     }
 }
@@ -263,12 +266,12 @@ async fn named_in(trigger: &Trigger, body: &Value) -> laravel::Result<Recipients
         let details = match details(&trigger.mapping, person) {
             Ok(details) => details,
             Err((phone, reason)) => {
-                recipients.skip(&phone, reason);
+                recipients.skip(Some(&phone), reason);
                 continue;
             }
         };
         if !seen.insert(details.phone.clone()) {
-            recipients.skip(&details.phone, "This number is in the request more than once.");
+            recipients.skip(Some(&details.phone), "This number is in the request more than once.");
             continue;
         }
 
@@ -352,13 +355,12 @@ fn values(
         .map(|(index, variable)| {
             let path = variable.path.as_deref();
             let fallback = || {
-                let fallback = variable.fallback.as_deref()?;
+                let text = variable.fallback.as_deref()?.replace("{name}", &contact.name);
 
-                Some(
-                    fallback
-                        .replace("{name}", &contact.name)
-                        .replace("{phone}", &contact.phone),
-                )
+                match &contact.phone {
+                    Some(phone) => Some(text.replace("{phone}", phone)),
+                    None => (!text.contains("{phone}")).then_some(text),
+                }
             };
 
             find_text(person, path)

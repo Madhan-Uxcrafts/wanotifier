@@ -33,7 +33,7 @@ pub async fn show(
     while let Some(message) = messages.try_next().await? {
         let row = [
             message.contact.name.clone(),
-            message.contact.phone.clone(),
+            message.contact.phone.clone().unwrap_or_default(),
             serde_json::to_value(message.status)?
                 .as_str()
                 .unwrap_or_default()

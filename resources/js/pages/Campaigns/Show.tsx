@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 
+import { whatsAppHandle } from '@/components/contacts';
 import { TemplatePreview } from '@/components/templates';
 import { Badge, Button, Card, EmptyState, Input, LinkButton, Pagination, Select, TagPill } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
@@ -292,7 +293,9 @@ function Results({
                                 <tr key={message.id} className="align-top">
                                     <td className="py-2.5 pr-4">
                                         <p className="font-medium">{message.contact?.name}</p>
-                                        <p className="text-xs text-slate-500">+{message.contact?.phone}</p>
+                                        <p className="text-xs text-slate-500">
+                                            {message.contact && whatsAppHandle(message.contact)}
+                                        </p>
                                     </td>
                                     <td className="py-2.5 pr-4">
                                         <Badge status={message.status} />
