@@ -1,8 +1,12 @@
 pub mod campaigns;
 pub mod companies;
 pub mod contact_imports;
+pub mod contacts;
 pub mod inbox;
 pub mod invitations;
+pub mod logs;
+pub mod outgoing_webhooks;
 pub mod sending_limits;
 pub mod templates;
+pub mod triggers;
 pub mod webhooks;

@@ -6,9 +6,12 @@ mod super_admin;
 use laravel::console::Console;
 use laravel::schedule::{self, Schedule};
 
+use crate::actions::logs;
+
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
     schedule.command("inspire").hourly();
+    schedule.call(logs::prune).daily();
 }
 
 async fn choose_password(console: &mut Console) -> laravel::Result<String> {

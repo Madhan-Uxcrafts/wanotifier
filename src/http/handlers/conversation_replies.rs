@@ -76,7 +76,7 @@ pub(super) async fn send_template(
     params: Vec<String>,
     user: &User,
 ) -> laravel::Result<()> {
-    match inbox::send_template(contact, template, params, user).await {
+    match inbox::send_template(contact, template, params, Some(user)).await {
         Ok(_) => Ok(()),
         Err(error) if error.is::<LimitReached>() => invalid!(message_template_id => error.to_string()),
         Err(error) => Err(error),

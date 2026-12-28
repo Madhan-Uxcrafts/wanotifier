@@ -6,6 +6,7 @@ use laravel::prelude::*;
 use laravel::storage;
 use laravel::validation::invalid;
 
+use crate::actions::outgoing_webhooks;
 use crate::models::{Company, Contact, ContactAttribute, ContactList, MessageTemplate, Tag};
 
 #[laravel::query]
@@ -179,6 +180,7 @@ pub async fn store(company: Company, Valid(input): Valid<ContactForm>) -> larave
     })
     .await?;
     sync_details(&contact, &input).await?;
+    outgoing_webhooks::contact_created(&contact).await?;
 
     inertia::flash("success", "Contact added.")?;
 
@@ -215,16 +217,20 @@ pub async fn update(
         None => old_picture.clone(),
     };
 
-    update!(contact {
-        name: Contact::full_name(&input.first_name, input.last_name.as_deref()),
-        phone: &phone,
-        picture_path: &picture_path,
-        saved: true,
-        updated_at: laravel::now(),
-        ..&input
+    outgoing_webhooks::contact_changes(company.id, &[contact.id], async {
+        update!(contact {
+            name: Contact::full_name(&input.first_name, input.last_name.as_deref()),
+            phone: &phone,
+            picture_path: &picture_path,
+            saved: true,
+            updated_at: laravel::now(),
+            ..&input
+        })
+        .await?;
+
+        sync_details(&contact, &input).await
     })
     .await?;
-    sync_details(&contact, &input).await?;
 
     if let Some(old_picture) = old_picture.filter(|path| picture_path.as_ref() != Some(path)) {
         storage::disk("public")?.delete(&old_picture).await?;
