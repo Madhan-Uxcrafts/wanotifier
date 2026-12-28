@@ -47,6 +47,9 @@ interface Props {
 export default function Show({ chatbot, sessions, steps, problems, totals, flow, status }: Props) {
     const { path } = useCompany();
     const base = path(`/chatbots/${chatbot.id}`);
+    // Steps that are no longer in the live version come last...
+    const place = (key: string) => flow.steps.findIndex((step) => step.key === key) + 1 || flow.steps.length + 1;
+    const inOrder = [...steps].sort((a, b) => place(a.step) - place(b.step));
 
     return (
         <AppLayout
@@ -80,7 +83,7 @@ export default function Show({ chatbot, sessions, steps, problems, totals, flow,
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
-                                {steps.map((result) => {
+                                {inOrder.map((result) => {
                                     const step = flow.steps.find((item) => item.key === result.step);
 
                                     return (

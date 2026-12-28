@@ -253,16 +253,16 @@ pub async fn record(account: &WhatsAppAccount, notification: Notification) -> la
         match change {
             Change::Messages(value) if value.metadata.phone_number_id == account.phone_number_id => {
                 for status in &value.statuses {
-                    record_status(account.company_id, status).await?;
+                    Box::pin(record_status(account.company_id, status)).await?;
                 }
 
                 for incoming in &value.messages {
                     // One transaction, so that a message is never saved without the chatbot that answers it...
                     let phone = Contact::normalize_phone(&incoming.from);
-                    db::transaction_with_attempts(3, async |_| {
+                    Box::pin(db::transaction_with_attempts(3, async |_| {
                         chatbots::hold_conversation(account.company_id, &phone).await?;
                         Box::pin(record_incoming(account.company_id, incoming, &value.contacts)).await
-                    })
+                    }))
                     .await?;
                 }
             }

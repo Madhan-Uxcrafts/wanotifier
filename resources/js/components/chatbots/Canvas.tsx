@@ -59,8 +59,8 @@ export function Canvas({
     onSelect: (id: string | null) => void;
     onChange: (flow: Flow) => void;
 }) {
-    const [nodes, setNodes] = useState<AnyNode[]>([]);
-    const [edges, setEdges] = useState<Edge[]>([]);
+    const [nodes, setNodes] = useState<AnyNode[]>(() => nodesOf({ flow, issues, selected, current }));
+    const [edges, setEdges] = useState<Edge[]>(() => edgesOf(flow));
     const canvas = useRef<HTMLDivElement>(null);
     const view = useRef<ReactFlowInstance<AnyNode> | null>(null);
 
@@ -85,42 +85,7 @@ export function Canvas({
 
     // React Flow measures its nodes and keeps that in them, so they are updated instead of made anew...
     useEffect(() => {
-        const messagesFor = (key: string | null) =>
-            issues.filter((issue) => issue.step === key).map((issue) => issue.message);
-
-        setNodes((known) => {
-            const previous = new Map(known.map((node) => [node.id, node]));
-
-            return [
-                {
-                    ...(previous.get(START) as StartNode | undefined),
-                    id: START,
-                    type: 'start',
-                    position: flow.trigger_position,
-                    deletable: false,
-                    selected: selected === START,
-                    ariaLabel: 'What starts the bot',
-                    data: { trigger: flow.trigger, issues: messagesFor(null) },
-                } satisfies StartNode,
-                ...flow.steps.map(
-                    (step) =>
-                        ({
-                            ...(previous.get(step.key) as StepNode | undefined),
-                            id: step.key,
-                            type: 'step',
-                            position: step.position,
-                            selected: selected === step.key,
-                            ariaLabel: stepName(flow, step.key),
-                            data: {
-                                step,
-                                name: stepName(flow, step.key),
-                                issues: messagesFor(step.key),
-                                current: current === step.key,
-                            },
-                        }) satisfies StepNode,
-                ),
-            ];
-        });
+        setNodes((known) => nodesOf({ flow, issues, selected, current }, known));
     }, [flow, issues, selected, current]);
 
     useEffect(() => {
@@ -207,7 +172,7 @@ export function Canvas({
                 minZoom={0.2}
                 maxZoom={1.5}
                 fitView
-                fitViewOptions={{ maxZoom: 1, padding: 0.15 }}
+                fitViewOptions={{ maxZoom: 1, padding: '24px' }}
                 aria-label="Steps of the chatbot"
             >
                 <Background />
@@ -215,6 +180,50 @@ export function Canvas({
             </ReactFlow>
         </div>
     );
+}
+
+function nodesOf(
+    {
+        flow,
+        issues,
+        selected,
+        current,
+    }: { flow: Flow; issues: Issue[]; selected: string | null; current: string | null },
+    known: AnyNode[] = [],
+): AnyNode[] {
+    const previous = new Map(known.map((node) => [node.id, node]));
+    const messagesFor = (key: string | null) =>
+        issues.filter((issue) => issue.step === key).map((issue) => issue.message);
+
+    return [
+        {
+            ...(previous.get(START) as StartNode | undefined),
+            id: START,
+            type: 'start',
+            position: flow.trigger_position,
+            deletable: false,
+            selected: selected === START,
+            ariaLabel: 'What starts the bot',
+            data: { trigger: flow.trigger, issues: messagesFor(null) },
+        } satisfies StartNode,
+        ...flow.steps.map(
+            (step) =>
+                ({
+                    ...(previous.get(step.key) as StepNode | undefined),
+                    id: step.key,
+                    type: 'step',
+                    position: step.position,
+                    selected: selected === step.key,
+                    ariaLabel: stepName(flow, step.key),
+                    data: {
+                        step,
+                        name: stepName(flow, step.key),
+                        issues: messagesFor(step.key),
+                        current: current === step.key,
+                    },
+                }) satisfies StepNode,
+        ),
+    ];
 }
 
 function edgesOf(flow: Flow): Edge[] {
