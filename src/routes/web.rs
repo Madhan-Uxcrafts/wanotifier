@@ -1,12 +1,15 @@
-use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::LimitUploads;
+use laravel::auth::{Authenticate, RedirectIfAuthenticated, RequireVerifiedEmail};
+use laravel::http::middleware::{LimitUploads, Throttle};
 use laravel::prelude::*;
+use laravel::rate_limit::Limit;
 use laravel::routing::resource;
 
 use crate::http::handlers::{
     auto_replies, campaign_launches, campaigns, contact_bulk_actions, contact_exports, contact_imports, contact_lists,
-    contact_template_messages, contacts, conversation_replies, conversations, dashboard, home, message_templates,
-    sessions, smart_segment_previews, smart_segments, tags, template_submissions, template_syncs, whatsapp_account,
+    contact_template_messages, contacts, conversation_replies, conversations, dashboard, email_verifications, home,
+    invitation_acceptances, invitations, invited_accounts, members, message_templates, password_reset_links,
+    password_resets, registrations, sessions, smart_segment_previews, smart_segments, tags, template_submissions,
+    template_syncs, whatsapp_account,
 };
 use crate::http::middleware::{ensure_company_manager, ensure_company_member, ensure_company_owner};
 
@@ -14,16 +17,47 @@ pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", sessions::create);
         route.post("/login", sessions::store);
+
+        route.get("/register", registrations::create);
+        route
+            .post("/register", registrations::store)
+            .middleware(Throttle::per_minute(10).and(Limit::per_hour(30)).bucket("register"));
+
+        route.get("/forgot-password", password_reset_links::create);
+        route
+            .post("/forgot-password", password_reset_links::store)
+            .middleware(Throttle::per_minute(6).bucket("forgot-password"));
+        route.get("/reset-password/{token}", password_resets::create);
+        route
+            .post("/reset-password", password_resets::store)
+            .middleware(Throttle::per_minute(6).bucket("reset-password"));
+
+        route
+            .post("/invitations/{token}/account", invited_accounts::store)
+            .middleware(Throttle::per_minute(10).bucket("invited-account"));
     });
 
+    route.get("/invitations/{token}", invitations::show);
+
     route.middleware(Authenticate).group(|route| {
-        route.get("/", home::show);
+        route.get("/", home::show).middleware(RequireVerifiedEmail);
         route.post("/logout", sessions::destroy);
+
+        route.get("/verify-email", email_verifications::create);
+        route
+            .post("/verify-email", email_verifications::store)
+            .middleware(Throttle::per_minute(6).bucket("verification-resend"));
+        route
+            .get("/verify-email/{id}/{hash}", email_verifications::show)
+            .middleware(Throttle::per_minute(6).bucket("verification-verify"));
+
+        route.get("/invitations/{token}/acceptance", invitation_acceptances::create);
+        route.post("/invitations/{token}/acceptance", invitation_acceptances::store);
     });
 
     route
         .prefix("/{company}")
-        .middleware((Authenticate, ensure_company_member))
+        .middleware((Authenticate, RequireVerifiedEmail, ensure_company_member))
         .scope_bindings()
         .group(|route| {
             route.get("/", dashboard::show);
@@ -75,4 +109,12 @@ fn manager_routes(route: &mut Router) {
     route.post("/campaigns/{campaign}/launch", campaign_launches::store);
 
     resource!(auto_replies::{create, store, edit, update, destroy});
+
+    route.get("/members", members::index);
+    route.put("/members/{user}", members::update);
+    route.delete("/members/{user}", members::destroy);
+    route
+        .post("/invitations", invitations::store)
+        .middleware(Throttle::per_minute(10).and(Limit::per_day(100)).bucket("invitations"));
+    route.delete("/invitations/{invitation}", invitations::destroy);
 }

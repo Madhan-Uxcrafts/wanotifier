@@ -1,12 +1,13 @@
-use laravel::auth::{Authenticatable, RememberToken};
+use laravel::auth::{Authenticatable, MustVerifyEmail, RememberToken};
 use laravel::hash::PasswordHash;
+use laravel::mail::Address;
 use laravel::model::{BelongsToMany, Faker, IntoCreate, create, factory, joined, model};
 use laravel::time::Timestamp;
 
 use crate::models::{Company, CompanyStatus, Membership, Role};
 
 #[model]
-#[derive(Authenticatable)]
+#[derive(Authenticatable, MustVerifyEmail)]
 pub struct User {
     pub id: u64,
     pub name: String,
@@ -38,6 +39,12 @@ impl User {
         let company = self.companies().joined().find(company.id).await?;
 
         Ok(company.map(|company| company.join.role))
+    }
+}
+
+impl From<&User> for Address {
+    fn from(user: &User) -> Self {
+        Address::new(&user.email).with_name(&user.name)
     }
 }
 

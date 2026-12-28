@@ -119,6 +119,8 @@ export function Dialog({
     useEffect(() => {
         const element = dialog.current;
         element?.showModal();
+        // The browser focuses the close button, and React's autoFocus runs too early to prevent it.
+        element?.querySelector<HTMLElement>('form input, form select, form textarea')?.focus();
 
         return () => element?.close();
     }, []);

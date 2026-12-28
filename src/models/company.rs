@@ -6,24 +6,27 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{
-    AutoReply, Campaign, Contact, ContactImport, ContactList, Conversation, Message, MessageTemplate, SmartSegment,
-    Tag, User, WhatsAppAccount,
+    AutoReply, Campaign, Contact, ContactImport, ContactList, Conversation, Invitation, Message, MessageTemplate,
+    SmartSegment, Tag, User, WhatsAppAccount,
 };
 
 /// First URL segments the app uses itself, so no company may take them as its slug.
-const RESERVED_SLUGS: [&str; 12] = [
+const RESERVED_SLUGS: [&str; 15] = [
     "admin",
     "api",
     "broadcasting",
     "build",
+    "forgot-password",
     "invitations",
     "login",
     "logout",
     "password",
     "register",
+    "reset-password",
     "settings",
     "storage",
     "up",
+    "verify-email",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
@@ -45,6 +48,11 @@ impl Role {
     pub fn can_manage(self) -> bool {
         matches!(self, Role::Owner | Role::Admin)
     }
+
+    /// Whether someone with this role may give out, change or take away the other role.
+    pub fn can_assign(self, other: Role) -> bool {
+        self == Role::Owner || self == Role::Admin && other != Role::Owner
+    }
 }
 
 /// A tenant: every contact, template, broadcast and conversation belongs to exactly one company.
@@ -60,6 +68,8 @@ pub struct Company {
 
     #[belongs_to_many]
     pub users: BelongsToMany<User, Membership>,
+    #[has_many]
+    pub invitations: HasMany<Invitation>,
     #[has_one]
     pub whatsapp_account: HasOne<Option<WhatsAppAccount>>,
     #[has_many]

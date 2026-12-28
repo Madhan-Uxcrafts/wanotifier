@@ -66,7 +66,8 @@ pub async fn create_user(
         let user = create!(User {
             name: &name,
             email: &email,
-            password: &password
+            email_verified_at: laravel::now(),
+            password: &password,
         })
         .await?;
         company.users().attach((&user, joined!(Membership { role }))).await?;

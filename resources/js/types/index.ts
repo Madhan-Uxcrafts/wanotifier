@@ -1,3 +1,5 @@
+export type Role = 'owner' | 'admin' | 'agent';
+
 export interface User {
     id: number;
     name: string;
