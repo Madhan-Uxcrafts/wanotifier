@@ -19,6 +19,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
+use crate::actions::assignments::{self, Assignee};
 use crate::jobs::{AdvanceChatbot, SendMessage};
 use crate::models::{
     Answer, Chatbot, ChatbotSession, ChatbotVersion, Contact, Conversation, ConversationStatus, Direction, Message,
@@ -149,7 +150,11 @@ pub async fn take_over(conversation: &Conversation, assign_to: Option<&User>) ->
             return Ok(());
         };
         if let Some(user) = assign_to {
-            assign(&mut conversation, Some(user.id)).await?;
+            let to = Assignee {
+                user_id: Some(user.id),
+                team_id: conversation.assigned_team_id,
+            };
+            assignments::assign(&mut conversation, to, Some(user)).await?;
         }
         if conversation.bots_paused_at.is_some() {
             return Ok(());
@@ -250,14 +255,6 @@ pub async fn closed(contact_id: i64) -> laravel::Result<()> {
         }
 
         Ok(())
-    })
-    .await
-}
-
-/// Gives a conversation to someone on the team, or to nobody.
-pub(super) async fn assign(conversation: &mut Conversation, user_id: Option<u64>) -> laravel::Result<()> {
-    update!(conversation {
-        assigned_user_id: user_id
     })
     .await
 }

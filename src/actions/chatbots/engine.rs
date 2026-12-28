@@ -7,7 +7,8 @@ use laravel::str;
 use laravel::time::Timestamp;
 
 use super::calls::{Call, Outcome};
-use super::{assign, busy_until, checks, choice_id, end, live_version, locked_conversation, start};
+use super::{busy_until, checks, choice_id, end, live_version, locked_conversation, start};
+use crate::actions::assignments::{self, Assignee};
 use crate::actions::inbox::MissingDetail;
 use crate::actions::sending_limits::LimitReached;
 use crate::actions::{inbox, outgoing_webhooks, templates};
@@ -15,8 +16,8 @@ use crate::jobs::AdvanceChatbot;
 use crate::models::chatbot_flow::map_choice_ids;
 use crate::models::{
     Answer, AnswerKind, Chatbot, ChatbotSession, ChatbotVersion, ChatbotVisit, Company, Contact, ContactAttribute,
-    ContactList, Conversation, ConversationStatus, Flow, Message, MessageContent, MessageStatus, Person, SessionStatus,
-    Step, StepAction, Tag, TemplateStatus, TemplateValues,
+    ContactList, Conversation, ConversationStatus, Flow, Message, MessageContent, MessageSource, MessageStatus, Person,
+    SessionStatus, Step, StepAction, Tag, TemplateStatus, TemplateValues,
 };
 
 /// How many steps a bot may take after each message from the contact.
@@ -495,7 +496,7 @@ impl Walk {
         }
 
         let content = map_choice_ids(content, |id| choice_id(self.session.id, &step.key, id));
-        let message = inbox::send_content(&self.contact, content, None).await?;
+        let message = inbox::send_content(&self.contact, content, MessageSource::Chatbot).await?;
         self.sign(message).await?;
 
         Ok(Ok(()))
@@ -512,7 +513,14 @@ impl Walk {
             return Ok(Err("The template has changed and needs other values.".to_owned()));
         }
 
-        match Box::pin(inbox::send_template(&self.contact, &template, values.clone(), None)).await {
+        match Box::pin(inbox::send_template(
+            &self.contact,
+            &template,
+            values.clone(),
+            MessageSource::Chatbot,
+        ))
+        .await
+        {
             Ok(message) => {
                 self.sign(message).await?;
 
@@ -587,7 +595,7 @@ impl Walk {
         let mut problem = None;
         if let Some(user_id) = user_id {
             if checks::is_member(self.company.id, user_id).await? {
-                assign(&mut self.conversation, Some(user_id)).await?;
+                assignments::assign(&mut self.conversation, Assignee::person(user_id), None).await?;
             } else {
                 problem = Some("The person it should go to had left the team.".to_owned());
             }

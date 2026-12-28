@@ -35,15 +35,21 @@ pub enum MessageSource {
     Triggered,
     Inbox,
     AutoReply,
+    Automation,
+    Chatbot,
+    Sequence,
     Api,
 }
 
 impl MessageSource {
-    pub const ALL: [MessageSource; 5] = [
+    pub const ALL: [MessageSource; 8] = [
         MessageSource::Broadcast,
         MessageSource::Triggered,
         MessageSource::Inbox,
         MessageSource::AutoReply,
+        MessageSource::Automation,
+        MessageSource::Chatbot,
+        MessageSource::Sequence,
         MessageSource::Api,
     ];
 
@@ -53,6 +59,9 @@ impl MessageSource {
             MessageSource::Triggered => "Triggered messages",
             MessageSource::Inbox => "Inbox",
             MessageSource::AutoReply => "Auto-replies",
+            MessageSource::Automation => "Automations",
+            MessageSource::Chatbot => "Chatbots",
+            MessageSource::Sequence => "Sequences",
             MessageSource::Api => "API",
         }
     }

@@ -1,6 +1,6 @@
 use laravel::auth::{Access, policy};
 use laravel::console::clap;
-use laravel::model::{BelongsToMany, Faker, HasMany, HasOne, IntoCreate, create, factory, join_row, model};
+use laravel::model::{BelongsToMany, Faker, HasMany, HasOne, IntoCreate, create, factory, join_row, model, update};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -138,6 +138,18 @@ pub struct Company {
 }
 
 impl Company {
+    /// Makes others who lock the same company wait until the transaction ends. PostgreSQL also locks a company a little
+    /// for every new message or contact. An update gets along with that, but with `lock_for_update` two transactions
+    /// that each saved something first would wait for each other.
+    pub async fn lock(id: i64) -> laravel::Result<Company> {
+        update!(Company::query().filter(Company::id.eq(id)) {
+            updated_at: laravel::now()
+        })
+        .await?;
+
+        Company::find_or_fail(id).await
+    }
+
     pub fn is_suspended(&self) -> bool {
         self.status == CompanyStatus::Suspended
     }

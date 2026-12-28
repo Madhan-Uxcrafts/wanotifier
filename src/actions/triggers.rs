@@ -98,11 +98,7 @@ async fn accept(
 ) -> laravel::Result<(TriggerRequest, bool)> {
     // Taking turns within a company keeps two calls with the same key from both going through. The lock comes first,
     // because Postgres also locks the company to add its contacts, and two calls would then wait for each other...
-    Company::query()
-        .filter(Company::id.eq(trigger.company_id))
-        .lock_for_update()
-        .first_or_fail()
-        .await?;
+    Company::lock(trigger.company_id).await?;
 
     if let Some(key) = idempotency_key {
         let earlier = TriggerRequest::query()

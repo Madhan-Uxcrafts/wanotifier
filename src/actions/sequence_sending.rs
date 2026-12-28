@@ -13,8 +13,8 @@ use crate::config::services::WhatsApp;
 use crate::http::resources::ContactResource;
 use crate::jobs::SendMessage;
 use crate::models::{
-    Company, Contact, Direction, EnrollmentStatus, Message, MessageStatus, Sequence, SequenceEnrollment, SequenceStep,
-    StopReason,
+    Company, Contact, Direction, EnrollmentStatus, Message, MessageSource, MessageStatus, Sequence, SequenceEnrollment,
+    SequenceStep, StopReason,
 };
 
 const BATCH: u64 = 100;
@@ -294,6 +294,7 @@ async fn save_message(company: &Company, step: &SequenceStep, contact: &Contact)
         template_header_media_id: values.header_media_id.or(template.header_media_id),
         template_button_params: Json(button_params),
         direction: Direction::Outbound,
+        source: MessageSource::Sequence,
         status: MessageStatus::Queued,
     })
     .await?;

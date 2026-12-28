@@ -39,7 +39,28 @@ pub struct ResultsPage {
 }
 
 /// Add a line here to link another results page from the Reports page.
-pub const RESULTS_PAGES: &[ResultsPage] = &[];
+pub const RESULTS_PAGES: &[ResultsPage] = &[
+    ResultsPage {
+        title: "Team performance",
+        description: "Who answers how many chats, and how fast.",
+        path: "/reports/team",
+    },
+    ResultsPage {
+        title: "Sequences",
+        description: "How many people are in each sequence, and what became of each message.",
+        path: "/sequences",
+    },
+    ResultsPage {
+        title: "Automations",
+        description: "How often greetings, out-of-office messages and slow replies went out.",
+        path: "/automations",
+    },
+    ResultsPage {
+        title: "Chatbots",
+        description: "How many conversations each chatbot had, and where people stop answering.",
+        path: "/chatbots",
+    },
+];
 
 impl ReportName {
     pub const ALL: [ReportName; 5] = [

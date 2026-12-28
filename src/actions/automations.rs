@@ -6,7 +6,7 @@ use laravel::time::Timestamp;
 use crate::actions::{inbox, outgoing_webhooks};
 use crate::models::{
     Automation, AutomationKind, AutomationRun, Company, CompanyStatus, Contact, Conversation, ConversationStatus,
-    Direction, Message, MessageContent, OfficeHours, OfficeState,
+    Direction, Message, MessageContent, MessageSource, OfficeHours, OfficeState, SessionStatus,
 };
 
 /// How `webhooks` saves things that WhatsApp reports as messages although nobody wrote anything.
@@ -161,7 +161,7 @@ async fn run(
     content: Option<&MessageContent>,
 ) -> laravel::Result<()> {
     let message = match content {
-        Some(content) => Some(inbox::send_content(contact, content.clone(), None).await?),
+        Some(content) => Some(inbox::send_content(contact, content.clone(), MessageSource::Automation).await?),
         None => None,
     };
 
@@ -242,7 +242,7 @@ async fn answer_waiting(automation: &Automation, contact_id: i64, since: Timesta
 }
 
 /// Messages from before `since` that neither the team nor an earlier slow reply has answered. Automatic answers have no
-/// user, and so don't count. Closing a conversation does, and so does WhatsApp's 24-hour window.
+/// user, and so don't count, except a chatbot's. Closing a conversation does, and so does WhatsApp's 24-hour window.
 fn waiting(automation: &Automation, since: Timestamp) -> Builder<Message> {
     let team_answers = db::table("messages as answers")
         .filter(col("answers.contact_id").eq(col("messages.contact_id")))
@@ -260,6 +260,17 @@ fn waiting(automation: &Automation, since: Timestamp) -> Builder<Message> {
         .filter(col("automation_runs.incoming_message_id").eq(col("messages.id")))
         .filter(col("automations.kind").is_in(["opt_out", "opt_in"]));
 
+    // While a bot talks to them, or once it has finished, they aren't waiting for anyone. After it hands over, the team
+    // gets the whole time to answer...
+    let cared_for_by_bot = db::table("chatbot_sessions")
+        .filter(col("chatbot_sessions.contact_id").eq(col("messages.contact_id")))
+        .filter(
+            col("chatbot_sessions.status").is_in(SessionStatus::GOING)
+                | col("chatbot_sessions.ended_at").gt(since)
+                | (col("chatbot_sessions.status").eq(SessionStatus::Finished)
+                    & col("chatbot_sessions.ended_at").ge(col("messages.created_at"))),
+        );
+
     let reachable = Conversation::status.eq(ConversationStatus::Open)
         & Conversation::last_inbound_at.gt(laravel::now().timestamp() - 24.hours());
 
@@ -275,6 +286,7 @@ fn waiting(automation: &Automation, since: Timestamp) -> Builder<Message> {
         .filter(!db::exists(team_answers))
         .filter(!db::exists(slow_replies))
         .filter(!db::exists(commands))
+        .filter(!db::exists(cared_for_by_bot))
 }
 
 fn was_written() -> db::Condition {

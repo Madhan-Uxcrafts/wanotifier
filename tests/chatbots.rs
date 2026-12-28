@@ -1,13 +1,15 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use app::actions::automations::send_slow_replies;
 use app::actions::chatbots::{self, engine, wake_due};
 use app::actions::webhooks::{Notification, record};
 use app::console::run_chatbots;
 use app::jobs::{AdvanceChatbot, SendMessage};
 use app::models::{
-    AutoReply, Chatbot, ChatbotSession, ChatbotVersion, ChatbotVisit, Company, CompanyStatus, Contact,
-    ContactAttribute, ContactList, Conversation, ConversationStatus, Direction, Flow, Message, MessageStatus,
-    MessageTemplate, Role, SessionStatus, Tag, User, WhatsAppAccount,
+    AutoReply, Automation, AutomationKind, Chatbot, ChatbotSession, ChatbotVersion, ChatbotVisit, Company,
+    CompanyStatus, Contact, ContactAttribute, ContactList, Conversation, ConversationStatus, Direction,
+    EnrollmentStatus, Flow, Message, MessageContent, MessageSource, MessageStatus, MessageTemplate, Role, Sequence,
+    SequenceEnrollment, SessionStatus, Tag, User, WhatsAppAccount,
 };
 use laravel::http::client::{self, HttpFake, Request};
 use laravel::model::{create, update};
@@ -888,6 +890,117 @@ async fn two_companies_never_share_a_bot(_app: Application) -> laravel::Result<(
 
     assert!(chat.sent().await?.is_empty());
     assert!(chatbots::winner(chat.company.id, Some("Hi"), true).await?.is_none());
+
+    Ok(())
+}
+
+async fn switch_on(company: &Company, kind: AutomationKind) -> laravel::Result<()> {
+    let mut automation = Automation::of(company.id, kind).await?;
+    update!(automation {
+        active_since: laravel::now(),
+        content: MessageContent::text(format!("{kind:?}")),
+        wait_minutes: 10,
+        during_office_hours: false,
+    })
+    .await
+}
+
+#[laravel::test]
+async fn automations_leave_a_contact_to_the_bot_until_it_hands_over(app: Application) -> laravel::Result<()> {
+    let chat = Chat::new().await?;
+    switch_on(&chat.company, AutomationKind::Greeting).await?;
+    switch_on(&chat.company, AutomationKind::SlowReply).await?;
+    chat.bot(
+        "Welcome",
+        flow(json!([
+            question("a", "Your name?", "text", "name", json!({ "answered": "b" })),
+            step("b", json!({ "type": "hand_over" }), json!({})),
+        ])),
+    )
+    .await?;
+
+    chat.say("Hi").await?;
+    app.travel(15.minutes());
+    send_slow_replies().await?;
+    assert_eq!(chat.sent().await?, ["Your name?"]);
+
+    chat.say("Asha").await?;
+    assert_eq!(chat.session().await?.status, SessionStatus::HandedOver);
+    app.travel(5.minutes());
+    send_slow_replies().await?;
+    assert_eq!(chat.sent().await?.len(), 1);
+
+    app.travel(6.minutes());
+    send_slow_replies().await?;
+    send_slow_replies().await?;
+    assert_eq!(chat.sent().await?, ["Your name?", "SlowReply"]);
+    let sources: Vec<Option<MessageSource>> = Message::query()
+        .filter(Message::direction.eq(Direction::Outbound))
+        .order_by(Message::id)
+        .pluck(Message::source)
+        .await?;
+    assert_eq!(sources, [Some(MessageSource::Chatbot), Some(MessageSource::Automation)]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn nobody_waits_for_the_team_after_a_bot_has_finished(app: Application) -> laravel::Result<()> {
+    let chat = Chat::new().await?;
+    switch_on(&chat.company, AutomationKind::SlowReply).await?;
+    chat.bot("Hours", flow(json!([message("a", "We open at nine.", json!({}))])))
+        .await?;
+
+    chat.say("When do you open?").await?;
+    app.travel(30.minutes());
+    send_slow_replies().await?;
+    assert_eq!(chat.sent().await?, ["We open at nine."]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_message_to_a_bot_ends_sequences_and_an_opt_out_ends_both(_app: Application) -> laravel::Result<()> {
+    let chat = Chat::new().await?;
+    switch_on(&chat.company, AutomationKind::OptOut).await?;
+    chat.bot(
+        "Welcome",
+        flow(json!([question("a", "Your name?", "text", "name", json!({}))])),
+    )
+    .await?;
+    let contact = create!(Contact::factory() {
+        company: &chat.company,
+        phone: PHONE
+    })
+    .await?;
+    let mut enrollments = Vec::new();
+    for stop_on_reply in [true, false] {
+        let sequence = create!(Sequence::factory() { stop_on_reply })
+            .recycle(&chat.company)
+            .await?;
+        enrollments.push(
+            create!(SequenceEnrollment {
+                sequence: &sequence,
+                contact: &contact,
+                active_contact_id: contact.id,
+                waiting_since: laravel::now(),
+            })
+            .await?,
+        );
+    }
+
+    chat.say("Hi").await?;
+    assert_eq!(chat.sent().await?, ["Your name?"]);
+    enrollments[0].refresh().await?;
+    enrollments[1].refresh().await?;
+    assert_eq!(enrollments[0].status, EnrollmentStatus::Stopped);
+    assert_eq!(enrollments[1].status, EnrollmentStatus::Active);
+
+    chat.say("stop").await?;
+    assert_eq!(chat.sent().await?, ["Your name?", "OptOut"]);
+    assert_eq!(chat.session().await?.status, SessionStatus::Stopped);
+    enrollments[1].refresh().await?;
+    assert_eq!(enrollments[1].status, EnrollmentStatus::Stopped);
 
     Ok(())
 }

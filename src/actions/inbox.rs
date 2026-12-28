@@ -27,7 +27,7 @@ pub async fn receive(contact: &Contact) -> laravel::Result<Conversation> {
     if settings.saves_new_contacts
         && arrival == Arrival::New
         && !contact.saved
-        && let Err(error) = Box::pin(save(contact)).await
+        && let Err(error) = db::transaction(async |_| Box::pin(save(contact)).await).await
     {
         laravel::report(error);
     }

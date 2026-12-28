@@ -312,11 +312,7 @@ async fn plan_again(enrollments: Builder<SequenceEnrollment>) -> laravel::Result
 }
 
 pub(super) async fn lock_company(company_id: i64) -> laravel::Result<Company> {
-    Company::query()
-        .filter(Company::id.eq(company_id))
-        .lock_for_update()
-        .first_or_fail()
-        .await
+    Company::lock(company_id).await
 }
 
 /// Deletes the sequence, and doesn't send the messages that still wait on the queue.

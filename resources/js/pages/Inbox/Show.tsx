@@ -65,7 +65,15 @@ export default function Show({
     const thread = useRef<HTMLDivElement>(null);
 
     usePoll(5_000, {
-        only: ['conversation', 'messages', 'assignments', 'media', 'can_send_text', 'answering_bot', 'unreadConversations'],
+        only: [
+            'conversation',
+            'messages',
+            'assignments',
+            'media',
+            'can_send_text',
+            'answering_bot',
+            'unreadConversations',
+        ],
     });
 
     useEffect(() => {

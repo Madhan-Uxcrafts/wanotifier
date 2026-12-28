@@ -104,7 +104,7 @@ impl MediaFilePolicy {
 }
 
 impl MediaFile {
-    /// Whether a template, broadcast, quick reply or auto-reply uses it, which every member can open.
+    /// Whether a template, broadcast, quick reply, auto-reply, automation or sequence uses it, which every member can open.
     async fn is_shared(&self) -> laravel::Result<bool> {
         for (table, column) in [
             ("quick_replies", "content->media_id"),
@@ -112,6 +112,7 @@ impl MediaFile {
             ("campaigns", "header_media_id"),
             ("auto_replies", "content->media_id"),
             ("auto_replies", "template_values->header_media_id"),
+            ("automations", "content->media_id"),
         ] {
             let is_used = db::table(table)
                 .filter(col("company_id").eq(self.company_id) & col(column).eq(self.id))
@@ -122,7 +123,12 @@ impl MediaFile {
             }
         }
 
-        Ok(false)
+        db::table("sequence_steps")
+            .join("sequences", col("sequences.id").eq(col("sequence_steps.sequence_id")))
+            .filter(col("sequences.company_id").eq(self.company_id))
+            .filter(col("sequence_steps.template_values->header_media_id").eq(self.id))
+            .exists()
+            .await
     }
 
     async fn is_in_chats(&self, visible: Condition) -> laravel::Result<bool> {

@@ -38,11 +38,7 @@ pub async fn retry_due() -> laravel::Result<()> {
 async fn retry_batch(campaign: &Campaign) -> laravel::Result<usize> {
     db::transaction(async |_| {
         // Only one process at a time gets past this, and the next one no longer sees these messages as due...
-        let company = Company::query()
-            .filter(Company::id.eq(campaign.company_id))
-            .lock_for_update()
-            .first_or_fail()
-            .await?;
+        let company = Company::lock(campaign.company_id).await?;
         let mut messages = campaign
             .messages()
             .filter(Message::status.eq(MessageStatus::Failed))

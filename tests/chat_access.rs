@@ -1,9 +1,9 @@
 use app::actions::assignments::{self, Assignee};
 use app::models::{
-    ChatAccess, Company, Contact, Conversation, Direction, MediaFile, Message, MessageContent, MessageStatus,
-    MessageTemplate, Role, Team, User,
+    Automation, AutomationKind, ChatAccess, Company, Contact, Conversation, Direction, MediaFile, Message,
+    MessageContent, MessageStatus, MessageTemplate, Role, Sequence, SequenceStep, Team, TemplateValues, User,
 };
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::queue;
 use laravel::storage;
 use laravel::testing::prelude::*;
@@ -248,6 +248,68 @@ async fn nobody_reaches_another_companys_chats(app: Application) -> laravel::Res
             .await
             .assert_inertia()
             .has_count("conversations.data", 0);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn bots_in_a_hidden_chat_are_out_of_reach(app: Application) -> laravel::Result<()> {
+    let office = office(ChatAccess::Own).await?;
+    let takeover = |chat: &Conversation| format!("/{}/conversations/{}/takeover", office.company.slug, chat.id);
+
+    for hidden in [&office.teams, &office.unassigned] {
+        app.post(takeover(hidden))
+            .acting_as(&office.agent)
+            .await
+            .assert_status(404);
+        app.delete(takeover(hidden))
+            .acting_as(&office.agent)
+            .await
+            .assert_status(404);
+        let chat = Conversation::find_or_fail(hidden.id).await?;
+        assert_eq!(chat.assigned_user_id, None);
+    }
+    app.post(takeover(&office.own))
+        .acting_as(&office.agent)
+        .await
+        .assert_redirect();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn files_of_automations_and_sequences_are_for_everyone(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let office = office(ChatAccess::Own).await?;
+    let mut files = Vec::new();
+    for _ in 0..3 {
+        let file = MediaFile::factory().recycle(&office.company).create().await?;
+        storage::put(&file.path, "photo").await?;
+        files.push(file);
+    }
+
+    let mut greeting = Automation::of(office.company.id, AutomationKind::Greeting).await?;
+    let content = MessageContent::Image {
+        media_id: files[0].id,
+        caption: None,
+    };
+    update!(greeting { content: content }).await?;
+    let sequence = Sequence::factory().recycle(&office.company).create().await?;
+    let values = TemplateValues {
+        header_media_id: Some(files[1].id),
+        ..TemplateValues::default()
+    };
+    create!(SequenceStep::factory() { template_values: values })
+        .recycle(&office.company)
+        .recycle(&sequence)
+        .await?;
+
+    for (file, status) in files.iter().zip([200, 200, 404]) {
+        app.get(format!("/{}/media-files/{}", office.company.slug, file.id))
+            .acting_as(&office.agent)
+            .await
+            .assert_status(status);
     }
 
     Ok(())

@@ -99,6 +99,7 @@ export interface Message {
     template_header_media_id: number | null;
     campaign_id: number | null;
     chatbot_session_id: number | null;
+    sequence_step_id: number | null;
     status: MessageStatus;
     error: string | null;
     attempts: number;

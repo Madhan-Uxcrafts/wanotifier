@@ -84,11 +84,7 @@ pub async fn update(mut company: Company, Valid(input): Valid<PriceForm>) -> lar
             currency: input.currency
         })
         .await?;
-        Company::query()
-            .filter(Company::id.eq(company.id))
-            .lock_for_update()
-            .first_or_fail()
-            .await?;
+        Company::lock(company.id).await?;
         company.message_prices().delete().await?;
         for (category, calling_code, millionths) in prices {
             create!(MessagePrice {

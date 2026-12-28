@@ -96,7 +96,8 @@ pub async fn destroy(
     user: Authenticated<User>,
     Valid(input): Valid<Removal>,
 ) -> laravel::Result<Redirect> {
-    let removed = db::transaction(async |_| {
+    // A message that arrives for one of their chats at the same moment may make this start again...
+    let removed = db::transaction_with_attempts(3, async |_| {
         ensure_can_change(&company, &user, &member).await?;
 
         company.users().detach(&member).await?;
@@ -135,11 +136,7 @@ pub async fn destroy(
 /// Nobody can change themselves, so whoever makes a change stays an owner and a company never loses its last one.
 /// The lock keeps that true when two owners change each other at once.
 async fn ensure_can_change(company: &Company, user: &User, member: &User) -> laravel::Result<Role> {
-    Company::query()
-        .filter(Company::id.eq(company.id))
-        .lock_for_update()
-        .first_or_fail()
-        .await?;
+    Company::lock(company.id).await?;
 
     let role = user.role_in(company).await?.or_abort(403)?;
     let theirs = member.role_in(company).await?.or_abort(404)?;
