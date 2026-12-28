@@ -17,6 +17,11 @@ pub struct User {
     pub password: PasswordHash,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+    /// May manage every company at `/admin`. Only the `users:super-admin` command sets it, and pages that list a team
+    /// must not reveal it.
+    #[default]
+    #[serde(skip)]
+    pub is_super_admin: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -71,6 +76,10 @@ impl UserFactory {
 
             Ok(())
         })
+    }
+
+    pub fn super_admin(self) -> Self {
+        self.state(|user, _| user.is_super_admin(true))
     }
 
     pub fn unverified(self) -> Self {

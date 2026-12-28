@@ -1,6 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
+import { FlashMessages } from '@/components/FlashMessages';
 import { useCompany } from '@/hooks/useCompany';
 import type { SharedProps } from '@/types';
 
@@ -31,7 +32,6 @@ export default function AppLayout({
     const page = usePage<SharedProps>();
     const { company, path } = useCompany();
     const { auth, companies, name, whatsappConnected, unreadConversations } = page.props;
-    const { success, error } = page.flash;
     const current = page.url.split('?')[0];
 
     function isActive(uri: string) {
@@ -68,6 +68,12 @@ export default function AppLayout({
                         <p className="truncate text-sm text-slate-400">{company.name}</p>
                     )}
                 </div>
+
+                {auth.is_super_admin && (
+                    <Link href="/admin" className="mx-5 mb-4 text-sm font-medium text-emerald-400 hover:underline">
+                        All companies
+                    </Link>
+                )}
 
                 <nav className="flex gap-1 overflow-x-auto px-3 lg:flex-col">
                     {navigation
@@ -126,22 +132,7 @@ export default function AppLayout({
                         {actions && <div className="flex items-center gap-2">{actions}</div>}
                     </header>
 
-                    {typeof success === 'string' && (
-                        <div
-                            role="status"
-                            className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-                        >
-                            {success}
-                        </div>
-                    )}
-                    {typeof error === 'string' && (
-                        <div
-                            role="alert"
-                            className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
-                        >
-                            {error}
-                        </div>
-                    )}
+                    <FlashMessages />
 
                     {children}
                 </div>

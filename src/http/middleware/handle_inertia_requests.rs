@@ -47,7 +47,10 @@ impl inertia::Middleware for HandleInertiaRequests {
 
         Ok(props! {
             name => laravel::config().app.name.clone(),
-            auth => json!({ "user": user }),
+            auth => json!({
+                "user": user,
+                "is_super_admin": user.as_ref().is_some_and(|user| user.is_super_admin),
+            }),
             company => current.map(|company| json!({
                 "name": company.name,
                 "slug": company.slug,

@@ -1,3 +1,4 @@
+pub mod admin;
 pub mod auto_replies;
 pub mod campaign_launches;
 pub mod campaigns;
