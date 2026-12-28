@@ -24,6 +24,13 @@ pub enum MessageStatus {
     Received,
 }
 
+/// An earlier attempt at a message that was tried again.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PastFailure {
+    pub failed_at: Timestamp,
+    pub error: Option<String>,
+}
+
 /// One WhatsApp message. Outbound messages with a template are sent as that template, the rest as plain text.
 #[model]
 pub struct Message {
@@ -41,6 +48,15 @@ pub struct Message {
     pub status: MessageStatus,
     pub wa_message_id: Option<String>,
     pub error: Option<String>,
+    /// Meta's code for the error, when it was Meta that refused the message.
+    pub error_code: Option<i64>,
+    /// How many times a broadcast has tried to reach this contact, counting the first.
+    #[default]
+    pub attempts: i32,
+    /// When a failed broadcast message will be tried again.
+    pub retry_at: Option<Timestamp>,
+    #[default]
+    pub past_failures: Json<Vec<PastFailure>>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

@@ -66,6 +66,9 @@ pub struct Company {
     /// Template messages the company may send in any 24 hours.
     #[default]
     pub daily_template_limit: i64,
+    /// The IANA name, such as `Asia/Kolkata`, of the timezone its broadcasts are scheduled in.
+    #[default]
+    pub timezone: String,
     /// When the last message of its broadcasts is due, so the next broadcast starts after it.
     pub broadcasting_until: Option<Timestamp>,
     pub created_at: Timestamp,

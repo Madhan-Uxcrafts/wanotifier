@@ -1,6 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
 import { type FormEvent, useRef, useState } from 'react';
 
+import { VariableInput } from '@/components/VariableInput';
 import { Avatar, ContactForm } from '@/components/contacts';
 import {
     Badge,
@@ -368,7 +369,12 @@ export default function Index({ contacts, total, lists, tags, templates, attribu
                 </Dialog>
             )}
             {messaging && (
-                <TemplateDialog contact={messaging} templates={templates} onClose={() => setMessaging(null)} />
+                <TemplateDialog
+                    contact={messaging}
+                    templates={templates}
+                    attributes={attribute_names}
+                    onClose={() => setMessaging(null)}
+                />
             )}
         </AppLayout>
     );
@@ -548,10 +554,12 @@ function StatusFilter({ filters, onChange }: { filters: Filters; onChange: (chan
 function TemplateDialog({
     contact,
     templates,
+    attributes,
     onClose,
 }: {
     contact: Contact;
     templates: MessageTemplate[];
+    attributes: string[];
     onClose: () => void;
 }) {
     const { path } = useCompany();
@@ -594,23 +602,19 @@ function TemplateDialog({
                         </Select>
                     </Field>
                     {data.body_params.map((value, index) => (
-                        <Field
+                        <VariableInput
                             key={index}
                             label={`Variable {{${index + 1}}}`}
                             error={fieldErrors[`body_params.${index}`]}
-                        >
-                            <Input
-                                value={value}
-                                onChange={(event) =>
-                                    setData(
-                                        'body_params',
-                                        data.body_params.map((item, position) =>
-                                            position === index ? event.target.value : item,
-                                        ),
-                                    )
-                                }
-                            />
-                        </Field>
+                            attributes={attributes}
+                            value={value}
+                            onChange={(changed) =>
+                                setData(
+                                    'body_params',
+                                    data.body_params.map((item, position) => (position === index ? changed : item)),
+                                )
+                            }
+                        />
                     ))}
                     {errors.body_params && <p className="text-xs text-rose-600">{errors.body_params}</p>}
                     {template && (

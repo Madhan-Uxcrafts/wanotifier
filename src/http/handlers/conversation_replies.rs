@@ -2,7 +2,7 @@ use laravel::auth::Authenticated;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::actions::inbox;
+use crate::actions::inbox::{self, MissingDetail};
 use crate::actions::sending_limits::LimitReached;
 use crate::http::handlers::conversations;
 use crate::models::{Company, Contact, Conversation, MessageTemplate, TemplateStatus, User};
@@ -69,7 +69,7 @@ pub(super) async fn approved_template(company_id: i64, id: i64, params: &[String
     Ok(template)
 }
 
-/// Sends the template, or shows the sending limit as a form error once it is used up.
+/// Sends the template, or shows as a form error that the contact lacks a detail or the sending limit is used up.
 pub(super) async fn send_template(
     contact: &Contact,
     template: &MessageTemplate,
@@ -78,6 +78,7 @@ pub(super) async fn send_template(
 ) -> laravel::Result<()> {
     match inbox::send_template(contact, template, params, Some(user)).await {
         Ok(_) => Ok(()),
+        Err(error) if error.is::<MissingDetail>() => invalid!(body_params => error.to_string()),
         Err(error) if error.is::<LimitReached>() => invalid!(message_template_id => error.to_string()),
         Err(error) => Err(error),
     }

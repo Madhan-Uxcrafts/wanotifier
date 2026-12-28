@@ -20,6 +20,7 @@ const navigation = [
     { uri: '/integrations', label: 'Integrations', managersOnly: true },
     { uri: '/webhooks', label: 'Webhooks', nested: true, managersOnly: true },
     { uri: '/members', label: 'Team', managersOnly: true },
+    { uri: '/company-settings/edit', label: 'Settings', managersOnly: true },
     { uri: '/whatsapp-account/edit', label: 'WhatsApp', ownersOnly: true },
 ];
 

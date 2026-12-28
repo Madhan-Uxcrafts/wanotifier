@@ -1,7 +1,8 @@
+use laravel::db;
 use laravel::model::{FoundOrCreated, create, update};
 use serde::Deserialize;
 
-use crate::actions::{inbox, outgoing_webhooks};
+use crate::actions::{campaign_results, inbox, outgoing_webhooks};
 use crate::models::{
     AutoReply, Company, Contact, Conversation, Direction, Message, MessageStatus, MessageTemplate, TemplateStatus,
     WhatsAppAccount,
@@ -87,6 +88,7 @@ pub struct Status {
 
 #[derive(Debug, Deserialize)]
 pub struct StatusError {
+    pub code: Option<i64>,
     pub title: String,
 }
 
@@ -132,12 +134,6 @@ pub async fn record(account: &WhatsAppAccount, notification: Notification) -> la
 }
 
 async fn record_status(company_id: i64, status: &Status) -> laravel::Result<()> {
-    let Some(mut message) =
-        Message::first_where(Message::company_id.eq(company_id) & Message::wa_message_id.eq(&status.id)).await?
-    else {
-        return Ok(());
-    };
-
     let next = match status.status.as_str() {
         "sent" => MessageStatus::Sent,
         "delivered" => MessageStatus::Delivered,
@@ -146,20 +142,31 @@ async fn record_status(company_id: i64, status: &Status) -> laravel::Result<()> 
         _ => return Ok(()),
     };
 
-    // Meta doesn't guarantee order, so a late "delivered" must not overwrite "read"...
-    if next != MessageStatus::Failed && rank(next) <= rank(message.status) {
-        return Ok(());
-    }
+    db::transaction(async |_| {
+        let Some(mut message) = Message::query()
+            .filter(Message::company_id.eq(company_id) & Message::wa_message_id.eq(&status.id))
+            .lock_for_update()
+            .first()
+            .await?
+        else {
+            return Ok(());
+        };
 
-    let error = status.errors.first().map(|error| error.title.clone());
+        // Meta doesn't guarantee order, so a late "delivered" must not overwrite "read". It also repeats itself...
+        if message.status == next || next != MessageStatus::Failed && rank(next) <= rank(message.status) {
+            return Ok(());
+        }
 
-    update!(message {
-        status: next,
-        error: error
+        if next == MessageStatus::Failed {
+            let error = status.errors.first();
+            let reason = error.map(|error| error.title.clone());
+
+            return campaign_results::record_failure(&mut message, reason, error.and_then(|error| error.code)).await;
+        }
+
+        campaign_results::record_progress(&mut message, next).await
     })
-    .await?;
-
-    Ok(())
+    .await
 }
 
 async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profile]) -> laravel::Result<()> {

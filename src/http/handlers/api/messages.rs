@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::contacts::valid_phone;
 use crate::actions::contacts::{ContactDetails, save};
-use crate::actions::inbox;
+use crate::actions::inbox::{self, MissingDetail};
 use crate::actions::sending_limits::LimitReached;
 use crate::http::resources::MessageResource;
 use crate::models::{ApiKey, Contact, Conversation, Message, MessageTemplate, WhatsAppAccount};
@@ -107,6 +107,7 @@ async fn send_template(company_id: i64, phone: String, input: TemplateInput) -> 
     }
 
     match inbox::send_template(&contact, &template, input.variables, None).await {
+        Err(error) if error.is::<MissingDetail>() => invalid!("template.variables" => error.to_string()),
         Err(error) if error.is::<LimitReached>() => laravel::abort!(429, "{error}"),
         result => result,
     }

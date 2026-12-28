@@ -1,25 +1,17 @@
+use laravel::auth::Authenticated;
 use laravel::inertia;
 use laravel::prelude::*;
 
-use crate::actions::campaigns::{CannotLaunch, launch};
-use crate::actions::sending_limits::LimitReached;
+use crate::actions::campaigns::{is_refusal, launch};
 use crate::http::handlers::campaigns;
-use crate::models::{Campaign, Company};
-use crate::services::whatsapp::WhatsAppError;
+use crate::models::{Campaign, Company, User};
 
-pub async fn store(company: Company, campaign: Campaign) -> laravel::Result<Redirect> {
-    let id = campaign.id;
-    let queued = match launch(campaign).await {
-        Ok(queued) => queued,
-        Err(error) if error.is::<CannotLaunch>() || error.is::<LimitReached>() || error.is::<WhatsAppError>() => {
-            inertia::flash("error", error.to_string())?;
-
-            return Ok(redirect!(campaigns::show, &company, id));
-        }
+pub async fn store(company: Company, user: Authenticated<User>, campaign: Campaign) -> laravel::Result<Redirect> {
+    match launch(&campaign, Some(&user)).await {
+        Ok(queued) => inertia::flash("success", format!("Sending to {queued} contacts."))?,
+        Err(error) if is_refusal(&error) => inertia::flash("error", error.to_string())?,
         Err(error) => return Err(error),
-    };
+    }
 
-    inertia::flash("success", format!("Sending to {queued} contacts."))?;
-
-    Ok(redirect!(campaigns::show, &company, id))
+    Ok(redirect!(campaigns::show, &company, &campaign))
 }

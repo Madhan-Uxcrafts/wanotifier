@@ -90,6 +90,9 @@ export interface Message {
     body: string;
     status: MessageStatus;
     error: string | null;
+    attempts: number;
+    retry_at: string | null;
+    past_failures: { failed_at: string; error: string | null }[];
     created_at: string;
     contact?: Contact;
     message_template_id: number | null;
@@ -102,7 +105,17 @@ export interface Campaign {
     title: string;
     message_template_id: number;
     body_params: string[];
+    scheduled_at: string | null;
     launched_at: string | null;
+    launch_error: string | null;
+    retry_waits: number[];
+    sent_tag_id: number | null;
+    delivered_tag_id: number | null;
+    read_tag_id: number | null;
+    failed_tag_id: number | null;
+    unsubscribe_unreachable: boolean;
+    summary_after_hours: number | null;
+    summary_sent_at: string | null;
     created_at: string;
     message_template?: MessageTemplate;
     messages_count?: number;
@@ -133,6 +146,28 @@ export function renderBody(body: string, params: string[]): string {
 
 export function formatDate(value: string | null): string {
     return value ? new Date(value).toLocaleString() : '—';
+}
+
+/** A moment on a company's own clock, wherever the person looking at it is. */
+export function formatInTimezone(value: string, timezone: string): string {
+    return new Date(value).toLocaleString([], {
+        timeZone: timezone,
+        dateStyle: 'medium',
+        timeStyle: 'short',
+    });
+}
+
+export type CampaignState = 'draft' | 'scheduled' | 'not sent' | 'sent';
+
+export function campaignState(campaign: Campaign): CampaignState {
+    if (campaign.launched_at) {
+        return 'sent';
+    }
+    if (campaign.launch_error) {
+        return 'not sent';
+    }
+
+    return campaign.scheduled_at ? 'scheduled' : 'draft';
 }
 
 export type TagColor = 'slate' | 'red' | 'amber' | 'emerald' | 'sky' | 'indigo' | 'violet' | 'pink';

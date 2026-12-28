@@ -4,7 +4,9 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::models::{Company, Contact, Conversation, ConversationStatus, Message, MessageTemplate, User};
+use crate::models::{
+    Company, Contact, ContactAttribute, Conversation, ConversationStatus, Message, MessageTemplate, User,
+};
 
 const THREAD_LENGTH: u64 = 200;
 
@@ -127,7 +129,10 @@ pub async fn show(company: Company, mut conversation: Conversation) -> laravel::
 
     Ok(inertia::render(
         "Inbox/Show",
-        props! { conversation, contact, tags, messages, templates, users, can_send_text },
+        props! {
+            conversation, contact, tags, messages, templates, users, can_send_text,
+            attribute_names => ContactAttribute::names_for(company.id).await?,
+        },
     ))
 }
 
