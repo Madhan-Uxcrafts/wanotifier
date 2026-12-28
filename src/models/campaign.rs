@@ -12,6 +12,9 @@ pub struct Campaign {
     pub message_template_id: i64,
     #[default]
     pub body_params: Json<Vec<String>>,
+    pub header_media_id: Option<i64>,
+    #[default]
+    pub button_params: Json<Vec<String>>,
     pub launched_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

@@ -3,7 +3,10 @@ use laravel::model::update;
 use laravel::prelude::*;
 use laravel::queue::{Attempt, Queueable, job};
 
-use crate::models::{Company, Contact, Direction, Message, MessageStatus, MessageTemplate, WhatsAppAccount};
+use crate::actions::media;
+use crate::models::{
+    Company, Contact, Direction, Message, MessageContent, MessageStatus, MessageTemplate, WhatsAppAccount,
+};
 use crate::services::whatsapp;
 
 const TRIES: u32 = 3;
@@ -14,11 +17,11 @@ pub struct SendMessage {
     pub message: Message,
 }
 
-#[job(name = "messages.send", tries = 3, backoff = [30.seconds(), 5.minutes()])]
+#[job(name = "messages.send", tries = 3, backoff = [30.seconds(), 5.minutes()], timeout = 3.minutes())]
 impl SendMessage {
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
         // An interrupted broadcast can queue the same message twice. This outlasts the job's timeout...
-        let lock = cache::lock(&format!("messages.send.{}", self.message.id), 90.seconds())?;
+        let lock = cache::lock(&format!("messages.send.{}", self.message.id), 200.seconds())?;
 
         if lock.get(async || send(self.message, attempt).await).await?.is_none() {
             attempt.release(1.minutes());
@@ -85,8 +88,32 @@ async fn deliver(message: &Message, contact: &Contact) -> laravel::Result<String
     match message.message_template_id {
         Some(template_id) => {
             let template = MessageTemplate::find_or_fail(template_id).await?;
-            whatsapp::send_template(&account, &contact.phone, &template, &message.template_params).await
+            let header = match message.template_header_media_id {
+                Some(id) => Some(media::upload_to_whatsapp(&account, id).await?),
+                None => None,
+            };
+
+            whatsapp::send_template(
+                &account,
+                &contact.phone,
+                &template,
+                header.as_ref(),
+                &message.template_params,
+                &message.template_button_params,
+            )
+            .await
         }
-        None => whatsapp::send_text(&account, &contact.phone, &message.body).await,
+        None => {
+            let content = message
+                .content
+                .clone()
+                .unwrap_or_else(|| MessageContent::text(&message.body));
+            let file = match content.media() {
+                Some((id, _)) => Some(media::upload_to_whatsapp(&account, id).await?),
+                None => None,
+            };
+
+            whatsapp::send_content(&account, &contact.phone, &content, file.as_ref()).await
+        }
     }
 }

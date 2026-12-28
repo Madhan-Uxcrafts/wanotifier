@@ -7,9 +7,9 @@ use laravel::routing::resource;
 use crate::http::handlers::{
     admin, auto_replies, campaign_launches, campaigns, contact_bulk_actions, contact_exports, contact_imports,
     contact_lists, contact_template_messages, contacts, conversation_replies, conversations, dashboard,
-    email_verifications, home, invitation_acceptances, invitations, invited_accounts, members, message_templates,
-    password_reset_links, password_resets, registrations, sessions, smart_segment_previews, smart_segments, tags,
-    template_submissions, template_syncs, whatsapp_account,
+    email_verifications, home, invitation_acceptances, invitations, invited_accounts, media_files, members,
+    message_templates, password_reset_links, password_resets, quick_replies, registrations, sessions,
+    smart_segment_previews, smart_segments, tags, template_submissions, template_syncs, whatsapp_account,
 };
 use crate::http::middleware::{
     ensure_company_manager, ensure_company_member, ensure_company_owner, ensure_super_admin,
@@ -89,7 +89,12 @@ pub fn routes(route: &mut Router) {
             resource!(smart_segments::{index});
             resource!(message_templates::{index});
             resource!(campaigns::{index, show});
-            resource!(auto_replies::{index});
+            resource!(auto_replies::{index, show});
+            resource!(quick_replies::{index});
+            resource!(media_files::{show});
+            route.middleware(LimitUploads::megabytes(101)).group(|route| {
+                resource!(media_files::{store});
+            });
 
             route.middleware(ensure_company_manager).group(manager_routes);
 
@@ -122,6 +127,7 @@ fn manager_routes(route: &mut Router) {
     route.post("/campaigns/{campaign}/launch", campaign_launches::store);
 
     resource!(auto_replies::{create, store, edit, update, destroy});
+    resource!(quick_replies::{store, update, destroy});
 
     route.get("/members", members::index);
     route.put("/members/{user}", members::update);

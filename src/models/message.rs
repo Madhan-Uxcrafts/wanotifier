@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Campaign, Company, Contact, MessageTemplate, User};
+use crate::models::{Campaign, Company, Contact, MessageContent, MessageTemplate, ReceivedContent, User};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -24,7 +24,8 @@ pub enum MessageStatus {
     Received,
 }
 
-/// One WhatsApp message. Outbound messages with a template are sent as that template, the rest as plain text.
+/// One WhatsApp message. Outbound messages with a template are sent as that template, the rest as their
+/// content, or as plain text when they have none.
 #[model]
 pub struct Message {
     pub id: i64,
@@ -34,9 +35,15 @@ pub struct Message {
     pub message_template_id: Option<i64>,
     #[default]
     pub template_params: Json<Vec<String>>,
+    pub template_header_media_id: Option<i64>,
+    #[default]
+    pub template_button_params: Json<Vec<String>>,
     pub user_id: Option<u64>,
     pub direction: Direction,
+    /// The text, or a readable version of the content.
     pub body: String,
+    pub content: Option<MessageContent>,
+    pub received: Option<ReceivedContent>,
     pub status: MessageStatus,
     pub wa_message_id: Option<String>,
     pub error: Option<String>,

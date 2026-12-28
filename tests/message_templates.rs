@@ -1,6 +1,9 @@
-use app::models::{Company, MessageTemplate, Role, TemplateStatus, User, WhatsAppAccount};
+use app::models::{
+    ButtonKind, Company, MediaFile, MediaKind, MessageTemplate, Role, TemplateStatus, User, WhatsAppAccount,
+};
 use laravel::http::{Method, client};
 use laravel::model::create;
+use laravel::storage;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -170,7 +173,19 @@ async fn templates_made_in_meta_can_be_synced(app: Application) -> laravel::Resu
                         "components": [
                             { "type": "HEADER", "format": "IMAGE" },
                             { "type": "BODY", "text": "See what's new" },
+                            { "type": "BUTTONS", "buttons": [
+                                { "type": "COPY_CODE", "text": "Copy offer code", "example": ["NEW10"] },
+                                { "type": "URL", "text": "Look", "url": "https://example.com/new/{{1}}", "example": ["https://example.com/new/shoes"] },
+                            ] },
                         ],
+                    },
+                    {
+                        "id": "444",
+                        "name": "named_variables",
+                        "language": "en_US",
+                        "status": "APPROVED",
+                        "category": "MARKETING",
+                        "components": [{ "type": "BODY", "text": "Hi {{first_name}}" }],
                     },
                 ],
                 "paging": { "cursors": { "before": "a", "after": "b" } },
@@ -201,8 +216,156 @@ async fn templates_made_in_meta_can_be_synced(app: Application) -> laravel::Resu
     assert_eq!(existing.rejection_reason.as_deref(), Some("PROMOTIONAL"));
     assert_eq!(existing.body, "Welcome back!");
 
-    app.assert_database_missing("message_templates", json!({ "name": "new_arrivals" }))
+    let with_image = MessageTemplate::first_where(MessageTemplate::name.eq("new_arrivals"))
+        .await?
+        .expect("templates with a file header are synced too");
+    assert_eq!(with_image.header_media_kind, Some(MediaKind::Image));
+    assert_eq!(with_image.header_media_id, None);
+    assert_eq!(with_image.buttons[0].kind, ButtonKind::CopyCode);
+    assert_eq!(with_image.buttons[0].value.as_deref(), Some("NEW10"));
+    assert_eq!(
+        with_image.buttons[1].value.as_deref(),
+        Some("https://example.com/new/{{1}}")
+    );
+    assert_eq!(with_image.button_value_count(), 2);
+    app.assert_database_missing("message_templates", json!({ "name": "named_variables" }))
         .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn templates_with_a_file_header_upload_its_sample_first(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
+    create!(WhatsAppAccount::factory() {
+        company: &company,
+        phone_number_id: "1001",
+        business_account_id: "2002",
+        app_id: "3003",
+    })
+    .await?;
+    let _disk = storage::fake("local")?;
+    storage::put("media/photo.png", "the sample").await?;
+    let http = client::fake()
+        .with("graph.facebook.com/*/3003/uploads", json!({ "id": "upload:abc" }))
+        .with("graph.facebook.com/*/upload:abc", json!({ "h": "4::handle" }))
+        .with("graph.facebook.com/*/2002/message_templates", json!({ "id": "987" }))
+        .prevent_stray_requests();
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    let file = MediaFile::factory().recycle(&company).create().await?;
+
+    app.post(format!("/{}/message-templates", company.slug))
+        .acting_as(&user)
+        .json(json!({
+            "name": "diwali_offer",
+            "category": "marketing",
+            "language": "en_US",
+            "header_media_kind": "image",
+            "header_media_id": file.id,
+            "body": "Enjoy our offer",
+            "buttons": [
+                { "kind": "quick_reply", "text": "Not now" },
+                { "kind": "url", "text": "Shop", "value": "https://example.com/{{1}}", "example": "diwali" },
+                { "kind": "copy_code", "text": "Copy code", "value": "DIWALI25" },
+            ],
+        }))
+        .await
+        .assert_redirect();
+    let template = MessageTemplate::query().first_or_fail().await?;
+    app.post(format!(
+        "/{}/message-templates/{}/submission",
+        company.slug, template.id
+    ))
+    .acting_as(&user)
+    .await
+    .assert_redirect();
+
+    http.assert_sent(|request| {
+        request.url().ends_with("/upload:abc")
+            && request.has_header("authorization", "OAuth test-token")
+            && request.has_header("file_offset", "0")
+            && request.body() == b"the sample"
+    });
+    http.assert_sent(|request| {
+        let components = &request.data()["components"];
+
+        request.url().ends_with("/message_templates")
+            && components[0]
+                == json!({ "type": "HEADER", "format": "IMAGE", "example": { "header_handle": ["4::handle"] } })
+            && components[2]["buttons"][1]["example"] == json!(["diwali"])
+            && components[2]["buttons"][2] == json!({ "type": "COPY_CODE", "example": "DIWALI25" })
+    });
+    assert_eq!(
+        MessageTemplate::find_or_fail(template.id).await?.status,
+        TemplateStatus::Pending
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn template_buttons_follow_metas_limits(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    let url = |value: &str| json!({ "kind": "url", "text": "Shop", "value": value, "example": "x" });
+    let reply = |text: &str| json!({ "kind": "quick_reply", "text": text });
+    let phone = || json!({ "kind": "phone_number", "text": "Call", "value": "+91 98765 43210" });
+    let code = |value: &str| json!({ "kind": "copy_code", "text": "Copy code", "value": value });
+
+    for (buttons, field) in [
+        (
+            json!([url("https://a.com"), url("https://b.com"), url("https://c.com")]),
+            "buttons",
+        ),
+        (json!([phone(), phone()]), "buttons"),
+        (json!([code("A"), code("B")]), "buttons"),
+        (json!([reply("A"), url("https://a.com"), reply("B")]), "buttons"),
+        (json!([url("https://a.com/{{1}}/shoes")]), "buttons.0.value"),
+        (json!([url("javascript:alert(1)")]), "buttons.0.value"),
+        (
+            json!([{ "kind": "url", "text": "Shop", "value": "https://a.com/{{1}}" }]),
+            "buttons.0.value",
+        ),
+        (json!([code("THIS-CODE-IS-MUCH-TOO-LONG")]), "buttons.0.value"),
+    ] {
+        app.post(format!("/{}/message-templates", company.slug))
+            .acting_as(&user)
+            .json(
+                json!({ "name": "offer", "category": "marketing", "language": "en", "body": "Hi", "buttons": buttons }),
+            )
+            .await
+            .assert_invalid(&[field]);
+    }
+
+    app.post(format!("/{}/message-templates", company.slug))
+        .acting_as(&user)
+        .json(json!({
+            "name": "offer", "category": "marketing", "language": "en", "body": "Hi",
+            "buttons": [reply("A"), reply("B"), url("https://a.com/{{1}}"), phone(), code("SAVE10")],
+        }))
+        .await
+        .assert_valid(&[]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_header_sample_must_be_the_companys_own_file_of_the_right_kind(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    let theirs = MediaFile::factory().create().await?;
+    let document = MediaFile::factory().document().recycle(&company).create().await?;
+
+    for id in [json!(null), json!(theirs.id), json!(document.id)] {
+        app.post(format!("/{}/message-templates", company.slug))
+            .acting_as(&user)
+            .json(json!({
+                "name": "offer", "category": "marketing", "language": "en", "body": "Hi",
+                "header_media_kind": "image", "header_media_id": id,
+            }))
+            .await
+            .assert_invalid(&["header_media_id"]);
+    }
 
     Ok(())
 }

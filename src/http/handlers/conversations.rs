@@ -4,7 +4,10 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::models::{Company, Contact, Conversation, ConversationStatus, Message, MessageTemplate, User};
+use crate::models::{
+    Company, Contact, Conversation, ConversationStatus, MediaFile, Message, MessageTemplate, QuickReply,
+    ReceivedContent, User,
+};
 
 const THREAD_LENGTH: u64 = 200;
 
@@ -122,12 +125,19 @@ pub async fn show(company: Company, mut conversation: Conversation) -> laravel::
         .order_by(MessageTemplate::name)
         .get()
         .await?;
+    let quick_replies = company.quick_replies().order_by(QuickReply::shortcut).get().await?;
+
+    let mut media_ids: Vec<i64> = messages.iter().filter_map(media_of).collect();
+    media_ids.extend(templates.iter().filter_map(|template| template.header_media_id));
+    media_ids.extend(quick_replies.iter().filter_map(|reply| Some(reply.content.media()?.0)));
+    let media = media_in(company.id, media_ids).await?;
+
     let users = company.users().query().order_by(User::name).get().await?;
     let can_send_text = conversation.can_send_text();
 
     Ok(inertia::render(
         "Inbox/Show",
-        props! { conversation, contact, tags, messages, templates, users, can_send_text },
+        props! { conversation, contact, tags, messages, media, templates, quick_replies, users, can_send_text },
     ))
 }
 
@@ -153,4 +163,26 @@ pub async fn update(
     }
 
     Ok(redirect!(show, &company, &conversation))
+}
+
+/// The company's files with these IDs, for pages that show content by its file ID.
+pub(super) async fn media_in(company_id: i64, ids: Vec<i64>) -> laravel::Result<Vec<MediaFile>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    MediaFile::query()
+        .filter(MediaFile::company_id.eq(company_id))
+        .filter(MediaFile::id.is_in(ids))
+        .get()
+        .await
+}
+
+/// The file a message shows, whether we sent it or the contact did.
+fn media_of(message: &Message) -> Option<i64> {
+    match (&message.content, &message.received) {
+        (Some(content), _) => content.media().map(|(id, _)| id),
+        (None, Some(ReceivedContent::Media { media_id, .. })) => *media_id,
+        _ => message.template_header_media_id,
+    }
 }

@@ -44,7 +44,9 @@ pub async fn launch(campaign: Campaign) -> laravel::Result<usize> {
     if template.status != TemplateStatus::Approved {
         return Err(CannotLaunch::TemplateNotApproved.into());
     }
-    if template.variable_count() != campaign.body_params.len() {
+    if template.variable_count() != campaign.body_params.len()
+        || template.button_value_count() != campaign.button_params.len()
+    {
         return Err(CannotLaunch::WrongValues.into());
     }
 
@@ -86,6 +88,8 @@ pub async fn launch(campaign: Campaign) -> laravel::Result<usize> {
                     message_template: &template,
                     body: template.render(&params),
                     template_params: Json(params),
+                    template_header_media_id: campaign.header_media_id.or(template.header_media_id),
+                    template_button_params: campaign.button_params.clone(),
                     direction: Direction::Outbound,
                     status: MessageStatus::Queued,
                 })

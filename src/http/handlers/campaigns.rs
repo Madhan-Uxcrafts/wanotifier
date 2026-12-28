@@ -3,8 +3,10 @@ use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::actions::sending_limits;
-use crate::models::{Campaign, Company, ContactList, Message, MessageStatus, MessageTemplate, SmartSegment};
+use crate::actions::{sending_limits, templates};
+use crate::models::{
+    Campaign, Company, ContactList, Message, MessageStatus, MessageTemplate, SmartSegment, TemplateValues,
+};
 
 #[laravel::input(fills = Campaign)]
 #[validate(authenticated)]
@@ -16,6 +18,10 @@ pub struct CampaignForm {
     #[serde(default)]
     #[validate(max_items(20), each(required, max_length(1024)))]
     body_params: Vec<String>,
+    header_media_id: Option<i64>,
+    #[serde(default)]
+    #[validate(max_items(10), each(max_length(2000)))]
+    button_params: Vec<String>,
     #[fill(skip)]
     #[serde(default)]
     #[validate(bail, max_items(50), each(exists(ContactList::id, filter = ContactList::company_id.eq(route::<Company>()))))]
@@ -70,6 +76,16 @@ pub async fn store(company: Company, Valid(input): Valid<CampaignForm>) -> larav
     if input.body_params.len() != template.variable_count() {
         invalid!(body_params => format!("This template needs {} variable values.", template.variable_count()));
     }
+
+    templates::check_values(
+        &template,
+        &TemplateValues {
+            header_media_id: input.header_media_id,
+            body_params: input.body_params.clone(),
+            button_params: input.button_params.clone(),
+        },
+    )
+    .await?;
 
     if input.contact_list_ids.is_empty() && input.smart_segment_ids.is_empty() {
         invalid!(contact_list_ids => "Choose at least one list or smart segment.");

@@ -1,9 +1,11 @@
-use app::jobs::SendMessage;
+use app::jobs::{DownloadMedia, SendMessage};
 use app::models::{
-    AutoReply, Campaign, Company, CompanyStatus, Contact, Conversation, ConversationStatus, Direction, Message,
-    MessageStatus, MessageTemplate, TemplateStatus, WhatsAppAccount,
+    AutoReply, AutoReplyRun, Campaign, Company, CompanyStatus, Contact, Conversation, ConversationStatus, Direction,
+    Message, MessageContent, MessageStatus, MessageTemplate, ReceivedContent, TemplateStatus, TemplateValues,
+    WhatsAppAccount,
 };
 use hmac::{Hmac, KeyInit, Mac};
+use laravel::db::Json;
 use laravel::model::{create, update};
 use laravel::queue;
 use laravel::testing::TestResponse;
@@ -310,8 +312,8 @@ async fn replies_open_an_unread_conversation_and_reopen_closed_ones(app: Applica
 async fn matching_messages_get_an_auto_reply(app: Application) -> laravel::Result<()> {
     let company = connected_company("1001").await?;
     let queue = queue::fake();
-    let auto_reply = AutoReply::factory().recycle(&company).create().await?;
-    create!(AutoReply::factory().inactive() { keyword: "price" })
+    AutoReply::factory().recycle(&company).create().await?;
+    create!(AutoReply::factory().inactive() { keywords: Json(vec!["price".to_owned()]) })
         .recycle(&company)
         .await?;
 
@@ -333,7 +335,7 @@ async fn matching_messages_get_an_auto_reply(app: Application) -> laravel::Resul
     queue.assert_pushed_times::<SendMessage>(1);
     app.assert_database_has(
         "messages",
-        json!({ "direction": "outbound", "body": auto_reply.reply, "user_id": null, "message_template_id": null }),
+        json!({ "direction": "outbound", "body": "We're open 9am to 6pm, Monday to Saturday.", "user_id": null, "message_template_id": null }),
     )
     .await;
 
@@ -344,7 +346,7 @@ async fn matching_messages_get_an_auto_reply(app: Application) -> laravel::Resul
 async fn opting_out_never_triggers_an_auto_reply_and_start_resubscribes(app: Application) -> laravel::Result<()> {
     let company = connected_company("1001").await?;
     let queue = queue::fake();
-    create!(AutoReply::factory() { keyword: "stop" })
+    create!(AutoReply::factory() { keywords: Json(vec!["stop".to_owned()]) })
         .recycle(&company)
         .await?;
 
@@ -383,6 +385,137 @@ async fn a_suspended_company_records_opt_outs_but_never_auto_replies(app: Applic
 
     queue.assert_nothing_pushed();
     assert!(!Contact::query().first_or_fail().await?.subscribed);
+
+    Ok(())
+}
+
+async fn receive(
+    app: &Application,
+    company: &Company,
+    id: &str,
+    content: serde_json::Value,
+) -> laravel::Result<Message> {
+    let mut message = content;
+    message["id"] = json!(id);
+    message["from"] = json!("919876543210");
+    deliver(app, company, messages_change(json!({ "messages": [message] })))
+        .await
+        .assert_ok();
+
+    Ok(Message::first_where(Message::wa_message_id.eq(id))
+        .await?
+        .expect("the message was saved"))
+}
+
+#[laravel::test]
+async fn files_places_and_contact_cards_are_recorded(app: Application) -> laravel::Result<()> {
+    let company = connected_company("1001").await?;
+    let queue = queue::fake();
+
+    for (index, (content, body)) in [
+        (
+            json!({ "type": "image", "image": { "id": "5", "mime_type": "image/jpeg", "caption": "Is this in stock?" } }),
+            "Photo: Is this in stock?",
+        ),
+        (
+            json!({ "type": "audio", "audio": { "id": "6", "mime_type": "audio/ogg; codecs=opus", "voice": true } }),
+            "Audio",
+        ),
+        (
+            json!({ "type": "document", "document": { "id": "7", "mime_type": "application/pdf", "filename": "receipt.pdf" } }),
+            "Document: receipt.pdf",
+        ),
+        (
+            json!({ "type": "sticker", "sticker": { "id": "8", "mime_type": "image/webp", "animated": true } }),
+            "Sticker",
+        ),
+        (
+            json!({ "type": "location", "location": { "latitude": 40.78, "longitude": -73, "name": "Museum" } }),
+            "Location: Museum",
+        ),
+        (
+            json!({ "type": "contacts", "contacts": [{ "name": { "formatted_name": "Ravi" }, "phones": [{ "phone": "+91 1" }] }] }),
+            "Contact: Ravi",
+        ),
+        (json!({ "type": "reaction", "reaction": { "emoji": "x" } }), "[reaction]"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let message = receive(&app, &company, &format!("wamid.{index}"), content).await?;
+        assert_eq!(message.body, body);
+    }
+
+    queue.assert_pushed_times::<DownloadMedia>(4);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn choosing_a_button_or_option_shows_its_title_and_can_trigger_a_reply(app: Application) -> laravel::Result<()> {
+    let company = connected_company("1001").await?;
+    let queue = queue::fake();
+    AutoReply::factory().recycle(&company).create().await?;
+
+    let button = json!({ "type": "interactive", "interactive": { "type": "button_reply", "button_reply": { "id": "b1", "title": "Opening hours" } } });
+    let option = json!({ "type": "interactive", "interactive": { "type": "list_reply", "list_reply": { "id": "r1", "title": "Something else" } } });
+    let message = receive(&app, &company, "wamid.1", button).await?;
+    assert_eq!(message.body, "Opening hours");
+    assert_eq!(
+        message.received,
+        Some(ReceivedContent::Choice {
+            id: "b1".into(),
+            title: "Opening hours".into()
+        })
+    );
+    assert_eq!(receive(&app, &company, "wamid.2", option).await?.body, "Something else");
+
+    queue.assert_pushed_times::<SendMessage>(1);
+    app.assert_database_count("auto_reply_runs", 1).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_auto_reply_that_cannot_answer_says_why_in_its_log(app: Application) -> laravel::Result<()> {
+    let mut company = connected_company("1001").await?;
+    let queue = queue::fake();
+    let template = MessageTemplate::factory().approved().recycle(&company).create().await?;
+    create!(AutoReply::factory() {
+        content: None::<MessageContent>,
+        message_template_id: template.id,
+        template_values: TemplateValues::from(vec!["{name}".to_owned()]),
+    })
+    .recycle(&company)
+    .await?;
+
+    deliver(&app, &company, text_from("919876543210", "wamid.1", "hours?"))
+        .await
+        .assert_ok();
+    app.assert_database_has(
+        "messages",
+        json!({ "direction": "outbound", "body": "Hello Asha, thanks for being with us!", "user_id": null }),
+    )
+    .await;
+
+    update!(company {
+        daily_template_limit: 1
+    })
+    .await?;
+    deliver(&app, &company, text_from("919876543210", "wamid.2", "hours?"))
+        .await
+        .assert_ok();
+    template.delete().await?;
+    deliver(&app, &company, text_from("919876543210", "wamid.3", "hours?"))
+        .await
+        .assert_ok();
+
+    queue.assert_pushed_times::<SendMessage>(1);
+    let runs = AutoReplyRun::query().order_by(AutoReplyRun::id).get().await?;
+    assert_eq!(runs.len(), 3);
+    assert!(runs[0].error.is_none() && runs[0].message_id.is_some());
+    assert!(runs[1].error.as_deref().is_some_and(|error| error.contains("limit")));
+    assert!(runs[2].error.as_deref().is_some_and(|error| error.contains("deleted")));
 
     Ok(())
 }
