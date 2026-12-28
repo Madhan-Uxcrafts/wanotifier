@@ -213,3 +213,70 @@ export interface ContactImport {
     started_at: string | null;
     finished_at: string | null;
 }
+
+export interface ApiKey {
+    id: number;
+    name: string;
+    last_four: string;
+    last_used_at: string | null;
+    created_at: string;
+}
+
+export type TriggerAudience = 'request' | 'contact' | 'list';
+export type TriggerMapping = Record<'recipients' | 'phone' | 'name' | 'lists' | 'tags', string | null>;
+
+export interface TriggerVariable {
+    path: string | null;
+    fallback: string | null;
+}
+
+export interface Trigger {
+    id: number;
+    title: string;
+    message_template_id: number | null;
+    active: boolean;
+    delay_minutes: number;
+    audience: TriggerAudience;
+    contact_list_id: number | null;
+    mapping: TriggerMapping;
+    variables: TriggerVariable[];
+    sample: string | null;
+    created_at: string;
+    message_template?: MessageTemplate | null;
+    trigger_requests_count?: number;
+}
+
+export interface TriggerRequest {
+    id: number;
+    idempotency_key: string | null;
+    payload: string;
+    status: 'queued' | 'skipped' | 'rejected';
+    error: string | null;
+    queued: number;
+    skipped: number;
+    results: { phone: string; skipped: string | null }[];
+    created_at: string;
+}
+
+export type WebhookEvent = 'message.received' | 'message.status' | 'contact.created' | 'contact.updated';
+
+export interface Webhook {
+    id: number;
+    url: string;
+    events: WebhookEvent[];
+    active: boolean;
+    created_at: string;
+}
+
+export interface WebhookDelivery {
+    id: number;
+    delivery_id: string;
+    event: WebhookEvent;
+    payload: string;
+    status: 'pending' | 'delivered' | 'failed';
+    attempts: number;
+    response_status: number | null;
+    error: string | null;
+    last_attempt_at: string | null;
+    created_at: string;
+}

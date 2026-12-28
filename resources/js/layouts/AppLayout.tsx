@@ -16,6 +16,9 @@ const navigation = [
     { uri: '/message-templates', label: 'Templates' },
     { uri: '/campaigns', label: 'Broadcasts' },
     { uri: '/auto-replies', label: 'Auto-replies' },
+    { uri: '/triggers', label: 'Triggered messages', managersOnly: true },
+    { uri: '/integrations', label: 'Integrations', managersOnly: true },
+    { uri: '/webhooks', label: 'Webhooks', nested: true, managersOnly: true },
     { uri: '/members', label: 'Team', managersOnly: true },
     { uri: '/whatsapp-account/edit', label: 'WhatsApp', ownersOnly: true },
 ];
