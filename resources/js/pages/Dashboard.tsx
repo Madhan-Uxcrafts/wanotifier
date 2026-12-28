@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 
 import { Badge, Card, EmptyState, LinkButton } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import { type Campaign, formatDate } from '@/types';
 
@@ -20,6 +21,7 @@ interface Props {
 }
 
 export default function Dashboard({ stats, campaigns }: Props) {
+    const { company, path } = useCompany();
     const tiles = [
         { label: 'Contacts', value: stats.contacts, detail: `${stats.subscribed} subscribed` },
         { label: 'Approved templates', value: stats.approved_templates },
@@ -29,7 +31,10 @@ export default function Dashboard({ stats, campaigns }: Props) {
     ];
 
     return (
-        <AppLayout title="Dashboard" actions={<LinkButton href="/campaigns/create">New broadcast</LinkButton>}>
+        <AppLayout
+            title="Dashboard"
+            actions={company.can_manage && <LinkButton href={path('/campaigns/create')}>New broadcast</LinkButton>}
+        >
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
                 {tiles.map((tile) => (
                     <div key={tile.label} className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -43,7 +48,7 @@ export default function Dashboard({ stats, campaigns }: Props) {
             <Card
                 title="Recent broadcasts"
                 actions={
-                    <Link href="/campaigns" className="text-sm text-emerald-700 hover:underline">
+                    <Link href={path('/campaigns')} className="text-sm text-emerald-700 hover:underline">
                         View all
                     </Link>
                 }
@@ -57,7 +62,10 @@ export default function Dashboard({ stats, campaigns }: Props) {
                         {campaigns.map((campaign) => (
                             <li key={campaign.id} className="flex items-center justify-between gap-4 py-3">
                                 <div>
-                                    <Link href={`/campaigns/${campaign.id}`} className="font-medium hover:underline">
+                                    <Link
+                                        href={path(`/campaigns/${campaign.id}`)}
+                                        className="font-medium hover:underline"
+                                    >
                                         {campaign.title}
                                     </Link>
                                     <p className="text-xs text-slate-500">

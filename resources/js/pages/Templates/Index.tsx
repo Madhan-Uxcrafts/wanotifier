@@ -1,23 +1,27 @@
 import { Link, router } from '@inertiajs/react';
 
 import { Badge, Button, Card, EmptyState, LinkButton } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import { type MessageTemplate, formatDate } from '@/types';
 
 export default function Index({ templates }: { templates: MessageTemplate[] }) {
+    const { company, path } = useCompany();
     return (
         <AppLayout
             title="Message templates"
             actions={
-                <>
-                    <Button
-                        variant="secondary"
-                        onClick={() => router.post('/message-templates/sync', {}, { preserveScroll: true })}
-                    >
-                        Sync from Meta
-                    </Button>
-                    <LinkButton href="/message-templates/create">New template</LinkButton>
-                </>
+                company.can_manage && (
+                    <>
+                        <Button
+                            variant="secondary"
+                            onClick={() => router.post(path('/message-templates/sync'), {}, { preserveScroll: true })}
+                        >
+                            Sync from Meta
+                        </Button>
+                        <LinkButton href={path('/message-templates/create')}>New template</LinkButton>
+                    </>
+                )
             }
         >
             <Card>
@@ -41,12 +45,16 @@ export default function Index({ templates }: { templates: MessageTemplate[] }) {
                                 {templates.map((template) => (
                                     <tr key={template.id}>
                                         <td className="py-2.5 pr-4">
-                                            <Link
-                                                href={`/message-templates/${template.id}/edit`}
-                                                className="font-medium hover:underline"
-                                            >
-                                                {template.name}
-                                            </Link>
+                                            {company.can_manage ? (
+                                                <Link
+                                                    href={path(`/message-templates/${template.id}/edit`)}
+                                                    className="font-medium hover:underline"
+                                                >
+                                                    {template.name}
+                                                </Link>
+                                            ) : (
+                                                <span className="font-medium">{template.name}</span>
+                                            )}
                                             <p className="text-xs text-slate-500">{template.language}</p>
                                         </td>
                                         <td className="max-w-sm truncate py-2.5 pr-4 text-slate-600">

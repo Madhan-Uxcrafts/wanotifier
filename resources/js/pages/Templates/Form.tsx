@@ -2,6 +2,7 @@ import { router, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
 import { Badge, Button, Card, Field, Input, MessagePreview, Select, Textarea } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import {
     type ButtonKind,
@@ -18,6 +19,7 @@ const buttonKinds: { kind: ButtonKind; label: string; valueLabel?: string }[] = 
 ];
 
 export default function Form({ template }: { template: MessageTemplate | null }) {
+    const { path } = useCompany();
     const editable = !template || template.status === 'draft' || template.status === 'rejected';
     const { data, setData, post, put, processing, errors, isDirty } = useForm({
         name: template?.name ?? '',
@@ -33,9 +35,9 @@ export default function Form({ template }: { template: MessageTemplate | null })
     function submit(event: FormEvent) {
         event.preventDefault();
         if (template) {
-            put(`/message-templates/${template.id}`);
+            put(path(`/message-templates/${template.id}`));
         } else {
-            post('/message-templates');
+            post(path('/message-templates'));
         }
     }
 
@@ -52,13 +54,13 @@ export default function Form({ template }: { template: MessageTemplate | null })
 
     function submitToMeta() {
         if (template) {
-            router.post(`/message-templates/${template.id}/submission`);
+            router.post(path(`/message-templates/${template.id}/submission`));
         }
     }
 
     function destroy() {
         if (template && confirm(`Delete the template "${template.name}"?`)) {
-            router.delete(`/message-templates/${template.id}`);
+            router.delete(path(`/message-templates/${template.id}`));
         }
     }
 

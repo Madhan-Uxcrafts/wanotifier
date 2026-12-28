@@ -1,0 +1,133 @@
+use laravel::auth::{Access, policy};
+use laravel::console::clap;
+use laravel::model::{BelongsToMany, Faker, HasMany, HasOne, IntoCreate, create, factory, join_row, model};
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::models::{
+    AutoReply, Campaign, Contact, ContactList, Conversation, Message, MessageTemplate, Tag, User, WhatsAppAccount,
+};
+
+/// First URL segments the app uses itself, so no company may take them as its slug.
+const RESERVED_SLUGS: [&str; 12] = [
+    "admin",
+    "api",
+    "broadcasting",
+    "build",
+    "invitations",
+    "login",
+    "logout",
+    "password",
+    "register",
+    "settings",
+    "storage",
+    "up",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum CompanyStatus {
+    Active,
+    Suspended,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, clap::ValueEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Owner,
+    Admin,
+    Agent,
+}
+
+impl Role {
+    pub fn can_manage(self) -> bool {
+        matches!(self, Role::Owner | Role::Admin)
+    }
+}
+
+/// A tenant: every contact, template, broadcast and conversation belongs to exactly one company.
+#[model(route_key = "slug")]
+pub struct Company {
+    pub id: i64,
+    pub name: String,
+    pub slug: String,
+    #[default]
+    pub status: CompanyStatus,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+
+    #[belongs_to_many]
+    pub users: BelongsToMany<User, Membership>,
+    #[has_one]
+    pub whatsapp_account: HasOne<Option<WhatsAppAccount>>,
+    #[has_many]
+    pub contacts: HasMany<Contact>,
+    #[has_many]
+    pub contact_lists: HasMany<ContactList>,
+    #[has_many]
+    pub tags: HasMany<Tag>,
+    #[has_many]
+    pub message_templates: HasMany<MessageTemplate>,
+    #[has_many]
+    pub campaigns: HasMany<Campaign>,
+    #[has_many]
+    pub messages: HasMany<Message>,
+    #[has_many]
+    pub conversations: HasMany<Conversation>,
+    #[has_many]
+    pub auto_replies: HasMany<AutoReply>,
+}
+
+impl Company {
+    /// The company that owns the WhatsApp number configured in the environment...
+    pub async fn primary() -> laravel::Result<Company> {
+        Company::query().order_by(Company::id).first_or_fail().await
+    }
+
+    pub fn is_reserved_slug(slug: &str) -> bool {
+        RESERVED_SLUGS.contains(&slug)
+    }
+}
+
+#[join_row(table = "memberships")]
+pub struct Membership {
+    pub role: Role,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+pub struct CompanyPolicy;
+
+#[policy]
+impl CompanyPolicy {
+    pub async fn view(user: &User, company: &Company) -> laravel::Result<Access> {
+        Ok(match user.role_in(company).await? {
+            None => Access::deny_as_not_found(),
+            Some(_) if company.status == CompanyStatus::Suspended => Access::deny("This company is suspended."),
+            Some(_) => Access::allow(),
+        })
+    }
+
+    pub async fn manage(user: &User, company: &Company) -> laravel::Result<bool> {
+        Ok(user.role_in(company).await?.is_some_and(Role::can_manage))
+    }
+}
+
+#[factory(Company)]
+pub struct CompanyFactory;
+
+impl CompanyFactory {
+    fn definition(fake: &mut Faker) -> impl IntoCreate<Company> {
+        let name = fake.unique().company();
+
+        create!(Company {
+            slug: name.slug(),
+            name,
+        })
+    }
+
+    pub fn suspended(self) -> Self {
+        self.state(|company, _| company.status(CompanyStatus::Suspended))
+    }
+}

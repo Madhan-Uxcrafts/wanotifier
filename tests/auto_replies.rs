@@ -1,11 +1,12 @@
-use app::models::{AutoReply, MatchType, User};
+use app::models::{AutoReply, Company, MatchType, Role, User};
 use laravel::testing::prelude::*;
 
 #[laravel::test]
 async fn auto_replies_can_be_created_and_paused(app: Application) -> laravel::Result<()> {
-    let user = User::factory().create().await?;
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
 
-    app.post("/auto-replies")
+    app.post(format!("/{}/auto-replies", company.slug))
         .acting_as(&user)
         .json(json!({
             "keyword": "price",
@@ -14,7 +15,7 @@ async fn auto_replies_can_be_created_and_paused(app: Application) -> laravel::Re
             "active": true,
         }))
         .await
-        .assert_redirect_to("/auto-replies");
+        .assert_redirect_to(format!("/{}/auto-replies", company.slug));
 
     let auto_reply = AutoReply::first_where(AutoReply::keyword.eq("price"))
         .await?
@@ -22,7 +23,7 @@ async fn auto_replies_can_be_created_and_paused(app: Application) -> laravel::Re
     assert_eq!(auto_reply.match_type, MatchType::Contains);
     assert!(auto_reply.active);
 
-    app.put(format!("/auto-replies/{}", auto_reply.id))
+    app.put(format!("/{}/auto-replies/{}", company.slug, auto_reply.id))
         .acting_as(&user)
         .json(json!({
             "keyword": "price",
@@ -31,7 +32,7 @@ async fn auto_replies_can_be_created_and_paused(app: Application) -> laravel::Re
             "active": false,
         }))
         .await
-        .assert_redirect_to("/auto-replies");
+        .assert_redirect_to(format!("/{}/auto-replies", company.slug));
 
     let auto_reply = AutoReply::find_or_fail(auto_reply.id).await?;
     assert_eq!(auto_reply.match_type, MatchType::Exact);
@@ -42,9 +43,10 @@ async fn auto_replies_can_be_created_and_paused(app: Application) -> laravel::Re
 
 #[laravel::test]
 async fn auto_replies_need_a_keyword_and_a_reply(app: Application) -> laravel::Result<()> {
-    let user = User::factory().create().await?;
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
 
-    app.post("/auto-replies")
+    app.post(format!("/{}/auto-replies", company.slug))
         .acting_as(&user)
         .json(json!({ "keyword": "", "match_type": "exact", "reply": "" }))
         .await

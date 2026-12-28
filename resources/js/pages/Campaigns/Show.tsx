@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 
 import { Badge, Button, Card, EmptyState, MessagePreview } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import {
     type Campaign,
@@ -21,18 +22,19 @@ interface Props {
 }
 
 export default function Show({ campaign, template, lists, counts, messages }: Props) {
+    const { company, path } = useCompany();
     const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
     const listNames = lists.map((list) => list.name).join(', ');
 
     function launch() {
         if (confirm('Send this broadcast now? Messages go out immediately and can’t be recalled.')) {
-            router.post(`/campaigns/${campaign.id}/launch`);
+            router.post(path(`/campaigns/${campaign.id}/launch`));
         }
     }
 
     function destroy() {
         if (confirm('Delete this broadcast and its delivery report?')) {
-            router.delete(`/campaigns/${campaign.id}`);
+            router.delete(path(`/campaigns/${campaign.id}`));
         }
     }
 
@@ -41,15 +43,17 @@ export default function Show({ campaign, template, lists, counts, messages }: Pr
             title={campaign.title}
             actions={
                 <>
-                    {!campaign.launched_at && <Button onClick={launch}>Send now</Button>}
+                    {company.can_manage && !campaign.launched_at && <Button onClick={launch}>Send now</Button>}
                     {campaign.launched_at && (
                         <Button variant="secondary" onClick={() => router.reload({ only: ['counts', 'messages'] })}>
                             Refresh
                         </Button>
                     )}
-                    <Button variant="secondary" onClick={destroy}>
-                        Delete
-                    </Button>
+                    {company.can_manage && (
+                        <Button variant="secondary" onClick={destroy}>
+                            Delete
+                        </Button>
+                    )}
                 </>
             }
         >

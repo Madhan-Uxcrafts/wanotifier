@@ -1,7 +1,9 @@
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsToMany, Faker, IntoCreate, create, factory, joined, model};
 use laravel::time::Timestamp;
+
+use crate::models::{Company, CompanyStatus, Membership, Role};
 
 #[model]
 #[derive(Authenticatable)]
@@ -16,6 +18,27 @@ pub struct User {
     pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[belongs_to_many]
+    pub companies: BelongsToMany<Company, Membership>,
+}
+
+impl User {
+    /// Where the user lands after signing in.
+    pub async fn home_company(&self) -> laravel::Result<Option<Company>> {
+        self.companies()
+            .query()
+            .filter(Company::status.eq(CompanyStatus::Active))
+            .order_by(Company::id)
+            .first()
+            .await
+    }
+
+    pub async fn role_in(&self, company: &Company) -> laravel::Result<Option<Role>> {
+        let company = self.companies().joined().find(company.id).await?;
+
+        Ok(company.map(|company| company.join.role))
+    }
 }
 
 #[factory(User)]
@@ -28,6 +51,18 @@ impl UserFactory {
             email: fake.unique().email(),
             email_verified_at: laravel::now(),
             password: "password",
+        })
+    }
+
+    pub fn member_of(self, company: &Company, role: Role) -> Self {
+        let company_id = company.id;
+
+        self.after_creating(move |user| async move {
+            user.companies()
+                .attach((company_id, joined!(Membership { role })))
+                .await?;
+
+            Ok(())
         })
     }
 

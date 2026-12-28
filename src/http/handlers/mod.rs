@@ -7,6 +7,7 @@ pub mod contacts;
 pub mod conversation_replies;
 pub mod conversations;
 pub mod dashboard;
+pub mod home;
 pub mod message_templates;
 pub mod sessions;
 pub mod tags;

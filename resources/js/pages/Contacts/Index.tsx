@@ -2,6 +2,7 @@ import { Link, router } from '@inertiajs/react';
 import { type FormEvent, useState } from 'react';
 
 import { Badge, Button, Card, EmptyState, Input, LinkButton, Pagination, Select, TagPill } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import type { Contact, ContactList, Paginator, Tag } from '@/types';
 
@@ -15,10 +16,11 @@ interface Props {
 }
 
 export default function Index({ contacts, lists, tags, search, list, tag }: Props) {
+    const { company, path } = useCompany();
     const [query, setQuery] = useState(search);
 
     function filter(params: { search?: string; list?: number | null; tag?: number | null }) {
-        router.get('/contacts', { search: query, list, tag, ...params }, { preserveState: true, replace: true });
+        router.get(path('/contacts'), { search: query, list, tag, ...params }, { preserveState: true, replace: true });
     }
 
     function submit(event: FormEvent) {
@@ -28,7 +30,7 @@ export default function Index({ contacts, lists, tags, search, list, tag }: Prop
 
     function destroy(contact: Contact) {
         if (confirm(`Delete ${contact.name}? Their message history is deleted too.`)) {
-            router.delete(`/contacts/${contact.id}`, { preserveScroll: true });
+            router.delete(path(`/contacts/${contact.id}`), { preserveScroll: true });
         }
     }
 
@@ -37,10 +39,12 @@ export default function Index({ contacts, lists, tags, search, list, tag }: Prop
             title="Contacts"
             actions={
                 <>
-                    <LinkButton href="/contacts/import" variant="secondary">
-                        Import CSV
-                    </LinkButton>
-                    <LinkButton href="/contacts/create">Add contact</LinkButton>
+                    {company.can_manage && (
+                        <LinkButton href={path('/contacts/import')} variant="secondary">
+                            Import CSV
+                        </LinkButton>
+                    )}
+                    <LinkButton href={path('/contacts/create')}>Add contact</LinkButton>
                 </>
             }
         >
@@ -126,7 +130,7 @@ export default function Index({ contacts, lists, tags, search, list, tag }: Prop
                                             </td>
                                             <td className="py-2.5 text-right whitespace-nowrap">
                                                 <Link
-                                                    href="/conversations"
+                                                    href={path('/conversations')}
                                                     method="post"
                                                     as="button"
                                                     data={{ contact_id: contact.id }}
@@ -135,17 +139,19 @@ export default function Index({ contacts, lists, tags, search, list, tag }: Prop
                                                     Message
                                                 </Link>
                                                 <Link
-                                                    href={`/contacts/${contact.id}/edit`}
+                                                    href={path(`/contacts/${contact.id}/edit`)}
                                                     className="text-emerald-700 hover:underline"
                                                 >
                                                     Edit
                                                 </Link>
-                                                <button
-                                                    onClick={() => destroy(contact)}
-                                                    className="ml-4 text-rose-600 hover:underline"
-                                                >
-                                                    Delete
-                                                </button>
+                                                {company.can_manage && (
+                                                    <button
+                                                        onClick={() => destroy(contact)}
+                                                        className="ml-4 text-rose-600 hover:underline"
+                                                    >
+                                                        Delete
+                                                    </button>
+                                                )}
                                             </td>
                                         </tr>
                                     ))}

@@ -3,7 +3,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::models::{MessageTemplate, TemplateButton, TemplateCategory, TemplateStatus};
+use crate::models::{Company, MessageTemplate, TemplateButton, TemplateCategory, TemplateStatus};
 
 #[laravel::input(fills = MessageTemplate)]
 #[validate(authenticated)]
@@ -25,8 +25,9 @@ pub struct TemplateForm {
     buttons: Vec<TemplateButton>,
 }
 
-pub async fn index() -> laravel::Result<Page> {
-    let templates = MessageTemplate::query()
+pub async fn index(company: Company) -> laravel::Result<Page> {
+    let templates = company
+        .message_templates()
         .latest(MessageTemplate::created_at)
         .get()
         .await?;
@@ -38,29 +39,37 @@ pub async fn create() -> Page {
     inertia::render("Templates/Form", props! { template => None::<MessageTemplate> })
 }
 
-pub async fn store(Valid(input): Valid<TemplateForm>) -> laravel::Result<Redirect> {
-    ensure_unique_name(&input.name, None).await?;
+pub async fn store(company: Company, Valid(input): Valid<TemplateForm>) -> laravel::Result<Redirect> {
+    ensure_unique_name(&company, &input.name, None).await?;
 
-    let template = create!(MessageTemplate { ..input }).await?;
+    let template = create!(MessageTemplate {
+        company: &company,
+        ..input
+    })
+    .await?;
 
     inertia::flash(
         "success",
         "Template saved as a draft. Submit it to Meta for approval when it's ready.",
     )?;
 
-    Ok(redirect!(edit, &template))
+    Ok(redirect!(edit, &company, &template))
 }
 
 pub async fn edit(template: MessageTemplate) -> Page {
     inertia::render("Templates/Form", props! { template })
 }
 
-pub async fn update(mut template: MessageTemplate, Valid(input): Valid<TemplateForm>) -> laravel::Result<Redirect> {
+pub async fn update(
+    company: Company,
+    mut template: MessageTemplate,
+    Valid(input): Valid<TemplateForm>,
+) -> laravel::Result<Redirect> {
     if !is_editable(&template) {
         invalid!(name => "Templates that Meta is reviewing or has approved can't be changed. Create a new template instead.");
     }
 
-    ensure_unique_name(&input.name, Some(template.id)).await?;
+    ensure_unique_name(&company, &input.name, Some(template.id)).await?;
 
     update!(template {
         status: TemplateStatus::Draft,
@@ -71,23 +80,23 @@ pub async fn update(mut template: MessageTemplate, Valid(input): Valid<TemplateF
 
     inertia::flash("success", "Template updated.")?;
 
-    Ok(redirect!(edit, &template))
+    Ok(redirect!(edit, &company, &template))
 }
 
-pub async fn destroy(template: MessageTemplate) -> laravel::Result<Redirect> {
+pub async fn destroy(company: Company, template: MessageTemplate) -> laravel::Result<Redirect> {
     template.delete().await?;
 
     inertia::flash("success", "Template deleted.")?;
 
-    Ok(redirect!(index))
+    Ok(redirect!(index, &company))
 }
 
 pub fn is_editable(template: &MessageTemplate) -> bool {
     matches!(template.status, TemplateStatus::Draft | TemplateStatus::Rejected)
 }
 
-async fn ensure_unique_name(name: &str, ignore: Option<i64>) -> laravel::Result<()> {
-    let mut existing = MessageTemplate::query().filter(MessageTemplate::name.eq(name));
+async fn ensure_unique_name(company: &Company, name: &str, ignore: Option<i64>) -> laravel::Result<()> {
+    let mut existing = company.message_templates().filter(MessageTemplate::name.eq(name));
     if let Some(id) = ignore {
         existing = existing.filter(MessageTemplate::id.ne(id));
     }

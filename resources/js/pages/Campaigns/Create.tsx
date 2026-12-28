@@ -2,10 +2,12 @@ import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
 import { Button, Card, EmptyState, Field, Input, LinkButton, MessagePreview, Select } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import { type ContactList, type MessageTemplate, renderBody, variableCount } from '@/types';
 
 export default function Create({ templates, lists }: { templates: MessageTemplate[]; lists: ContactList[] }) {
+    const { path } = useCompany();
     const { data, setData, post, processing, errors } = useForm({
         title: '',
         message_template_id: '',
@@ -48,7 +50,7 @@ export default function Create({ templates, lists }: { templates: MessageTemplat
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        post('/campaigns');
+        post(path('/campaigns'));
     }
 
     if (templates.length === 0) {
@@ -58,7 +60,7 @@ export default function Create({ templates, lists }: { templates: MessageTemplat
                     <EmptyState title="No approved templates">
                         <p>Broadcasts can only use templates that Meta has approved.</p>
                         <div className="mt-4">
-                            <LinkButton href="/message-templates/create">Create a template</LinkButton>
+                            <LinkButton href={path('/message-templates/create')}>Create a template</LinkButton>
                         </div>
                     </EmptyState>
                 </Card>

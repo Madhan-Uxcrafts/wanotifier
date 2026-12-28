@@ -1,5 +1,7 @@
 use app::jobs::SendMessage;
-use app::models::{Campaign, Contact, ContactList, Direction, Message, MessageStatus, MessageTemplate, User};
+use app::models::{
+    Campaign, Company, Contact, ContactList, Direction, Message, MessageStatus, MessageTemplate, Role, User,
+};
 use laravel::http::client;
 use laravel::model::create;
 use laravel::queue;
@@ -16,11 +18,12 @@ fn app_with_whatsapp() -> Application {
 
 #[laravel::test]
 async fn broadcasts_need_an_approved_template(app: Application) -> laravel::Result<()> {
-    let user = User::factory().create().await?;
-    let list = ContactList::factory().create().await?;
-    let draft = MessageTemplate::factory().create().await?;
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    let list = ContactList::factory().recycle(&company).create().await?;
+    let draft = MessageTemplate::factory().recycle(&company).create().await?;
 
-    app.post("/campaigns")
+    app.post(format!("/{}/campaigns", company.slug))
         .acting_as(&user)
         .json(json!({
             "title": "Diwali",
@@ -36,11 +39,12 @@ async fn broadcasts_need_an_approved_template(app: Application) -> laravel::Resu
 
 #[laravel::test]
 async fn broadcasts_must_fill_every_template_variable(app: Application) -> laravel::Result<()> {
-    let user = User::factory().create().await?;
-    let list = ContactList::factory().create().await?;
-    let template = MessageTemplate::factory().approved().create().await?;
+    let company = Company::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    let list = ContactList::factory().recycle(&company).create().await?;
+    let template = MessageTemplate::factory().approved().recycle(&company).create().await?;
 
-    app.post("/campaigns")
+    app.post(format!("/{}/campaigns", company.slug))
         .acting_as(&user)
         .json(json!({
             "title": "Diwali",
@@ -56,37 +60,41 @@ async fn broadcasts_must_fill_every_template_variable(app: Application) -> larav
 
 #[laravel::test]
 async fn sending_a_broadcast_queues_one_message_per_subscribed_contact(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
     let queue = queue::fake();
-    let user = User::factory().create().await?;
-    let customers = ContactList::factory().create().await?;
-    let vips = ContactList::factory().create().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    let customers = ContactList::factory().recycle(&company).create().await?;
+    let vips = ContactList::factory().recycle(&company).create().await?;
 
     let asha = create!(Contact {
+        company: &company,
         name: "Asha",
         phone: "919876543210"
     })
     .await?;
     let ravi = create!(Contact {
+        company: &company,
         name: "Ravi",
         phone: "919812345678"
     })
     .await?;
-    let opted_out = Contact::factory().unsubscribed().create().await?;
+    let opted_out = Contact::factory().unsubscribed().recycle(&company).create().await?;
     customers.contacts().attach([&asha, &ravi, &opted_out]).await?;
     vips.contacts().attach(&asha).await?;
 
     let campaign = create!(Campaign {
+        company: &company,
         title: "Diwali",
-        message_template: MessageTemplate::factory().approved(),
+        message_template: MessageTemplate::factory().approved().recycle(&company),
         body_params: vec!["{name}".to_owned()],
     })
     .await?;
     campaign.contact_lists().attach([&customers, &vips]).await?;
 
-    app.post(format!("/campaigns/{}/launch", campaign.id))
+    app.post(format!("/{}/campaigns/{}/launch", company.slug, campaign.id))
         .acting_as(&user)
         .await
-        .assert_redirect_to(format!("/campaigns/{}", campaign.id));
+        .assert_redirect_to(format!("/{}/campaigns/{}", company.slug, campaign.id));
 
     queue.assert_pushed_times::<SendMessage>(2);
     app.assert_database_count("messages", 2).await;
@@ -106,15 +114,20 @@ async fn sending_a_broadcast_queues_one_message_per_subscribed_contact(app: Appl
 
 #[laravel::test]
 async fn a_broadcast_cannot_be_sent_twice(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
     let queue = queue::fake();
-    let user = User::factory().create().await?;
-    let list = ContactList::factory().create().await?;
-    list.contacts().attach(&Contact::factory().create().await?).await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    let list = ContactList::factory().recycle(&company).create().await?;
+    list.contacts()
+        .attach(&Contact::factory().recycle(&company).create().await?)
+        .await?;
 
-    let campaign = create!(Campaign::factory() { launched_at: laravel::now() }).await?;
+    let campaign = create!(Campaign::factory() { launched_at: laravel::now() })
+        .recycle(&company)
+        .await?;
     campaign.contact_lists().attach(&list).await?;
 
-    app.post(format!("/campaigns/{}/launch", campaign.id))
+    app.post(format!("/{}/campaigns/{}/launch", company.slug, campaign.id))
         .acting_as(&user)
         .await
         .assert_redirect();
@@ -126,6 +139,7 @@ async fn a_broadcast_cannot_be_sent_twice(app: Application) -> laravel::Result<(
 
 #[laravel::test(app = app_with_whatsapp)]
 async fn the_send_job_delivers_a_broadcast_template_with_its_values(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
     let http = client::fake()
         .with(
             "graph.facebook.com/*/1001/messages",
@@ -134,12 +148,16 @@ async fn the_send_job_delivers_a_broadcast_template_with_its_values(app: Applica
         .prevent_stray_requests();
 
     let contact = create!(Contact {
+        company: &company,
         name: "Asha",
         phone: "919876543210"
     })
     .await?;
-    let campaign = create!(Campaign::factory() { body_params: vec!["{name}".to_owned()] }).await?;
+    let campaign = create!(Campaign::factory() { body_params: vec!["{name}".to_owned()] })
+        .recycle(&company)
+        .await?;
     let message = create!(Message {
+        company: &company,
         contact: &contact,
         campaign: &campaign,
         message_template_id: campaign.message_template_id,
@@ -170,6 +188,7 @@ async fn the_send_job_delivers_a_broadcast_template_with_its_values(app: Applica
 
 #[laravel::test(app = app_with_whatsapp)]
 async fn the_send_job_records_the_error_on_its_last_attempt(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
     let _http = client::fake().with(
         "graph.facebook.com/*",
         client::response()
@@ -177,9 +196,10 @@ async fn the_send_job_records_the_error_on_its_last_attempt(app: Application) ->
             .json(json!({ "error": { "message": "Recipient phone number not in allowed list" } })),
     );
 
-    let campaign = Campaign::factory().create().await?;
+    let campaign = Campaign::factory().recycle(&company).create().await?;
     let message = create!(Message {
-        contact: Contact::factory(),
+        company: &company,
+        contact: Contact::factory().recycle(&company),
         campaign: &campaign,
         direction: Direction::Outbound,
         body: "Hello",

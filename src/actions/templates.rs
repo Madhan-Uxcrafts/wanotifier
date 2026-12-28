@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use laravel::db::Json;
 use laravel::model::{create, update};
 
-use crate::models::{ButtonKind, MessageTemplate, TemplateButton, TemplateCategory, TemplateStatus};
+use crate::models::{ButtonKind, Company, MessageTemplate, TemplateButton, TemplateCategory, TemplateStatus};
 use crate::services::whatsapp::{self, RemoteTemplate};
 
 #[derive(Debug, Default)]
@@ -14,7 +14,7 @@ pub struct SyncSummary {
 }
 
 /// Brings templates made or approved in Meta's own tools into the app, matched by name.
-pub async fn sync() -> laravel::Result<SyncSummary> {
+pub async fn sync(company: &Company) -> laravel::Result<SyncSummary> {
     let mut by_name: BTreeMap<String, Vec<RemoteTemplate>> = BTreeMap::new();
     for template in whatsapp::list_templates().await? {
         by_name.entry(template.name.clone()).or_default().push(template);
@@ -23,7 +23,9 @@ pub async fn sync() -> laravel::Result<SyncSummary> {
     let mut summary = SyncSummary::default();
 
     for (name, versions) in by_name {
-        let local = MessageTemplate::first_where(MessageTemplate::name.eq(&name)).await?;
+        let local =
+            MessageTemplate::first_where(MessageTemplate::company_id.eq(company.id) & MessageTemplate::name.eq(&name))
+                .await?;
 
         // Template names are unique here but Meta allows one per language, so keep the language we already have.
         let Some(remote) = versions
@@ -58,6 +60,7 @@ pub async fn sync() -> laravel::Result<SyncSummary> {
             }
             None => {
                 create!(MessageTemplate {
+                    company: company,
                     name: &name,
                     category: fields.category,
                     language: &remote.language,

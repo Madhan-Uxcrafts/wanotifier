@@ -2,6 +2,7 @@ import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
 import { Button, Card, Field, Input, LinkButton, TagPill } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import type { Contact, ContactList, Tag } from '@/types';
 
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export default function Form({ contact, list_ids, tag_ids, lists, tags }: Props) {
+    const { path } = useCompany();
     const { data, setData, post, put, processing, errors } = useForm({
         name: contact?.name ?? '',
         phone: contact ? `+${contact.phone}` : '',
@@ -26,9 +28,9 @@ export default function Form({ contact, list_ids, tag_ids, lists, tags }: Props)
     function submit(event: FormEvent) {
         event.preventDefault();
         if (contact) {
-            put(`/contacts/${contact.id}`);
+            put(path(`/contacts/${contact.id}`));
         } else {
-            post('/contacts');
+            post(path('/contacts'));
         }
     }
 
@@ -132,7 +134,7 @@ export default function Form({ contact, list_ids, tag_ids, lists, tags }: Props)
                             <Button type="submit" disabled={processing}>
                                 {contact ? 'Save changes' : 'Add contact'}
                             </Button>
-                            <LinkButton href="/contacts" variant="secondary">
+                            <LinkButton href={path('/contacts')} variant="secondary">
                                 Cancel
                             </LinkButton>
                         </div>

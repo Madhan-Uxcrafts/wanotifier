@@ -4,14 +4,14 @@ use laravel::validation::invalid;
 
 use crate::actions::inbox;
 use crate::http::handlers::conversations;
-use crate::models::{Contact, Conversation, MessageTemplate, TemplateStatus, User};
+use crate::models::{Company, Contact, Conversation, MessageTemplate, TemplateStatus, User};
 
 #[laravel::input]
 #[validate(authenticated)]
 pub struct Reply {
     #[validate(max_length(4096))]
     body: Option<String>,
-    #[validate(exists(MessageTemplate::id))]
+    #[validate(exists(MessageTemplate::id, filter = MessageTemplate::company_id.eq(route::<Company>())))]
     message_template_id: Option<i64>,
     #[serde(default)]
     #[validate(max_items(20), each(required, max_length(1024)))]
@@ -19,6 +19,7 @@ pub struct Reply {
 }
 
 pub async fn store(
+    company: Company,
     user: Authenticated<User>,
     mut conversation: Conversation,
     Valid(input): Valid<Reply>,
@@ -52,5 +53,5 @@ pub async fn store(
 
     conversation.record_outbound().await?;
 
-    Ok(redirect!(conversations::show, &conversation))
+    Ok(redirect!(conversations::show, &company, &conversation))
 }

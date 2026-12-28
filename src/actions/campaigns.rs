@@ -10,6 +10,7 @@ pub async fn launch(mut campaign: Campaign) -> laravel::Result<usize> {
     let list_ids = campaign.contact_lists().get().await?.keys();
 
     let contacts = Contact::query()
+        .filter(Contact::company_id.eq(campaign.company_id))
         .filter(Contact::is_subscribed())
         .has_where(Contact::contact_lists, ContactList::id.is_in(list_ids))
         .order_by(Contact::id)
@@ -24,6 +25,7 @@ pub async fn launch(mut campaign: Campaign) -> laravel::Result<usize> {
     for contact in &contacts {
         let params = campaign.params_for(contact);
         let message = create!(Message {
+            company_id: campaign.company_id,
             contact: contact,
             campaign: &campaign,
             message_template: &template,

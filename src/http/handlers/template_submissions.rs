@@ -3,14 +3,14 @@ use laravel::model::update;
 use laravel::prelude::*;
 
 use crate::http::handlers::message_templates;
-use crate::models::{MessageTemplate, TemplateStatus};
+use crate::models::{Company, MessageTemplate, TemplateStatus};
 use crate::services::whatsapp;
 
-pub async fn store(mut template: MessageTemplate) -> laravel::Result<Redirect> {
+pub async fn store(company: Company, mut template: MessageTemplate) -> laravel::Result<Redirect> {
     if !message_templates::is_editable(&template) {
         inertia::flash("error", "This template has already been submitted.")?;
 
-        return Ok(redirect!(message_templates::edit, &template));
+        return Ok(redirect!(message_templates::edit, &company, &template));
     }
 
     match whatsapp::submit_template(&template).await {
@@ -27,5 +27,5 @@ pub async fn store(mut template: MessageTemplate) -> laravel::Result<Redirect> {
         Err(error) => inertia::flash("error", error.to_string())?,
     }
 
-    Ok(redirect!(message_templates::edit, &template))
+    Ok(redirect!(message_templates::edit, &company, &template))
 }

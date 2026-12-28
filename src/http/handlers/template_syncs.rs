@@ -3,9 +3,10 @@ use laravel::prelude::*;
 
 use crate::actions::templates;
 use crate::http::handlers::message_templates;
+use crate::models::Company;
 
-pub async fn store() -> laravel::Result<Redirect> {
-    match templates::sync().await {
+pub async fn store(company: Company) -> laravel::Result<Redirect> {
+    match templates::sync(&company).await {
         Ok(summary) => {
             let mut message = format!(
                 "Synced from Meta: {} new, {} updated.",
@@ -23,5 +24,5 @@ pub async fn store() -> laravel::Result<Redirect> {
         Err(error) => inertia::flash("error", error.to_string())?,
     }
 
-    Ok(redirect!(message_templates::index))
+    Ok(redirect!(message_templates::index, &company))
 }

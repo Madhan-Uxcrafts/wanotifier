@@ -2,31 +2,33 @@ import { Link, router, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
 import { Button, Card, EmptyState, Field, Input, Select, TagPill } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import type { Tag, TagColor } from '@/types';
 
 export default function Index({ tags, colors }: { tags: Tag[]; colors: TagColor[] }) {
+    const { company, path } = useCompany();
     const { data, setData, post, processing, errors, reset } = useForm({ name: '', color: 'sky' as TagColor });
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        post('/tags', { onSuccess: () => reset() });
+        post(path('/tags'), { onSuccess: () => reset() });
     }
 
     function rename(tag: Tag) {
         const name = prompt('New name for this tag', tag.name);
         if (name && name !== tag.name) {
-            router.put(`/tags/${tag.id}`, { name, color: tag.color }, { preserveScroll: true });
+            router.put(path(`/tags/${tag.id}`), { name, color: tag.color }, { preserveScroll: true });
         }
     }
 
     function recolor(tag: Tag, color: string) {
-        router.put(`/tags/${tag.id}`, { name: tag.name, color }, { preserveScroll: true });
+        router.put(path(`/tags/${tag.id}`), { name: tag.name, color }, { preserveScroll: true });
     }
 
     function destroy(tag: Tag) {
         if (confirm(`Delete the tag "${tag.name}"? Contacts keep everything else.`)) {
-            router.delete(`/tags/${tag.id}`, { preserveScroll: true });
+            router.delete(path(`/tags/${tag.id}`), { preserveScroll: true });
         }
     }
 
@@ -47,38 +49,40 @@ export default function Index({ tags, colors }: { tags: Tag[]; colors: TagColor[
                                         <div className="flex items-center gap-3">
                                             <TagPill tag={tag} />
                                             <Link
-                                                href={`/contacts?tag=${tag.id}`}
+                                                href={path(`/contacts?tag=${tag.id}`)}
                                                 className="text-xs text-slate-500 hover:underline"
                                             >
                                                 {tag.contacts_count ?? 0} contacts
                                             </Link>
                                         </div>
-                                        <div className="flex items-center gap-4 text-sm whitespace-nowrap">
-                                            <select
-                                                aria-label={`Color for ${tag.name}`}
-                                                value={tag.color}
-                                                onChange={(event) => recolor(tag, event.target.value)}
-                                                className="rounded-md border border-slate-200 px-2 py-1 text-xs capitalize"
-                                            >
-                                                {colors.map((color) => (
-                                                    <option key={color} value={color}>
-                                                        {color}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                            <button
-                                                onClick={() => rename(tag)}
-                                                className="text-emerald-700 hover:underline"
-                                            >
-                                                Rename
-                                            </button>
-                                            <button
-                                                onClick={() => destroy(tag)}
-                                                className="text-rose-600 hover:underline"
-                                            >
-                                                Delete
-                                            </button>
-                                        </div>
+                                        {company.can_manage && (
+                                            <div className="flex items-center gap-4 text-sm whitespace-nowrap">
+                                                <select
+                                                    aria-label={`Color for ${tag.name}`}
+                                                    value={tag.color}
+                                                    onChange={(event) => recolor(tag, event.target.value)}
+                                                    className="rounded-md border border-slate-200 px-2 py-1 text-xs capitalize"
+                                                >
+                                                    {colors.map((color) => (
+                                                        <option key={color} value={color}>
+                                                            {color}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                <button
+                                                    onClick={() => rename(tag)}
+                                                    className="text-emerald-700 hover:underline"
+                                                >
+                                                    Rename
+                                                </button>
+                                                <button
+                                                    onClick={() => destroy(tag)}
+                                                    className="text-rose-600 hover:underline"
+                                                >
+                                                    Delete
+                                                </button>
+                                            </div>
+                                        )}
                                     </li>
                                 ))}
                             </ul>
@@ -87,32 +91,34 @@ export default function Index({ tags, colors }: { tags: Tag[]; colors: TagColor[
                     </Card>
                 </div>
 
-                <Card title="New tag">
-                    <form onSubmit={submit} className="space-y-4">
-                        <Field label="Name" error={errors.name}>
-                            <Input value={data.name} onChange={(event) => setData('name', event.target.value)} />
-                        </Field>
-                        <Field label="Color" error={errors.color}>
-                            <Select
-                                value={data.color}
-                                onChange={(event) => setData('color', event.target.value as TagColor)}
-                                className="capitalize"
-                            >
-                                {colors.map((color) => (
-                                    <option key={color} value={color}>
-                                        {color}
-                                    </option>
-                                ))}
-                            </Select>
-                        </Field>
-                        {data.name && <TagPill tag={data} />}
-                        <div>
-                            <Button type="submit" disabled={processing}>
-                                Create tag
-                            </Button>
-                        </div>
-                    </form>
-                </Card>
+                {company.can_manage && (
+                    <Card title="New tag">
+                        <form onSubmit={submit} className="space-y-4">
+                            <Field label="Name" error={errors.name}>
+                                <Input value={data.name} onChange={(event) => setData('name', event.target.value)} />
+                            </Field>
+                            <Field label="Color" error={errors.color}>
+                                <Select
+                                    value={data.color}
+                                    onChange={(event) => setData('color', event.target.value as TagColor)}
+                                    className="capitalize"
+                                >
+                                    {colors.map((color) => (
+                                        <option key={color} value={color}>
+                                            {color}
+                                        </option>
+                                    ))}
+                                </Select>
+                            </Field>
+                            {data.name && <TagPill tag={data} />}
+                            <div>
+                                <Button type="submit" disabled={processing}>
+                                    Create tag
+                                </Button>
+                            </div>
+                        </form>
+                    </Card>
+                )}
             </div>
         </AppLayout>
     );

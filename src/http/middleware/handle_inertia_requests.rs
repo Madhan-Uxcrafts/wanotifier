@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::config::services::WhatsApp;
-use crate::models::{Conversation, ConversationStatus, User};
+use crate::models::{Company, CompanyStatus, Conversation, ConversationStatus, User};
 
 pub struct HandleInertiaRequests;
 
@@ -15,9 +15,28 @@ impl inertia::Middleware for HandleInertiaRequests {
             .iter()
             .all(|value| value.as_deref().is_some_and(|value| !value.is_empty()));
 
-        let unread_conversations = match &user {
-            Some(_) => {
-                Conversation::query()
+        let companies = match &user {
+            Some(user) => {
+                user.companies()
+                    .joined()
+                    .query(|companies| {
+                        companies
+                            .filter(Company::status.eq(CompanyStatus::Active))
+                            .order_by(Company::name)
+                    })
+                    .get()
+                    .await?
+            }
+            None => Vec::new(),
+        };
+        let current = companies
+            .iter()
+            .find(|company| request.route("company") == Some(company.slug.as_str()));
+
+        let unread_conversations = match current {
+            Some(company) => {
+                company
+                    .conversations()
                     .filter(Conversation::status.eq(ConversationStatus::Open))
                     .filter(Conversation::unread.eq(true))
                     .count()
@@ -29,6 +48,15 @@ impl inertia::Middleware for HandleInertiaRequests {
         Ok(props! {
             name => laravel::config().app.name.clone(),
             auth => json!({ "user": user }),
+            company => current.map(|company| json!({
+                "name": company.name,
+                "slug": company.slug,
+                "can_manage": company.join.role.can_manage(),
+            })),
+            companies => companies
+                .iter()
+                .map(|company| json!({ "name": company.name, "slug": company.slug }))
+                .collect::<Vec<_>>(),
             whatsappConfigured => is_configured,
             unreadConversations => unread_conversations,
         })

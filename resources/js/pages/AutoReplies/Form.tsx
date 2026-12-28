@@ -2,10 +2,12 @@ import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
 import { Button, Card, Field, Input, LinkButton, MessagePreview, Select, Textarea } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import type { AutoReply, MatchType } from '@/types';
 
 export default function Form({ auto_reply }: { auto_reply: AutoReply | null }) {
+    const { path } = useCompany();
     const { data, setData, post, put, processing, errors } = useForm({
         keyword: auto_reply?.keyword ?? '',
         match_type: auto_reply?.match_type ?? ('contains' as MatchType),
@@ -16,9 +18,9 @@ export default function Form({ auto_reply }: { auto_reply: AutoReply | null }) {
     function submit(event: FormEvent) {
         event.preventDefault();
         if (auto_reply) {
-            put(`/auto-replies/${auto_reply.id}`);
+            put(path(`/auto-replies/${auto_reply.id}`));
         } else {
-            post('/auto-replies');
+            post(path('/auto-replies'));
         }
     }
 
@@ -79,7 +81,7 @@ export default function Form({ auto_reply }: { auto_reply: AutoReply | null }) {
                                 <Button type="submit" disabled={processing}>
                                     {auto_reply ? 'Save changes' : 'Create auto-reply'}
                                 </Button>
-                                <LinkButton href="/auto-replies" variant="secondary">
+                                <LinkButton href={path('/auto-replies')} variant="secondary">
                                     Cancel
                                 </LinkButton>
                             </div>

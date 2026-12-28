@@ -1,21 +1,27 @@
 mod auto_reply;
 mod campaign;
+mod company;
 mod contact;
 mod contact_list;
 mod conversation;
+mod invitation;
 mod message;
 mod message_template;
 mod tag;
 mod user;
+mod whatsapp_account;
 
 pub use auto_reply::{AutoReply, AutoReplyFactory, MatchType};
 pub use campaign::{Campaign, CampaignFactory};
+pub use company::{Company, CompanyFactory, CompanyPolicy, CompanyStatus, Membership, Role};
 pub use contact::{Contact, ContactFactory};
 pub use contact_list::{ContactList, ContactListFactory};
 pub use conversation::{Conversation, ConversationFactory, ConversationStatus};
+pub use invitation::Invitation;
 pub use message::{Direction, Message, MessageStatus};
 pub use message_template::{
     ButtonKind, MessageTemplate, MessageTemplateFactory, TemplateButton, TemplateCategory, TemplateStatus,
 };
 pub use tag::{TAG_COLORS, Tag, TagFactory};
 pub use user::{User, UserFactory};
+pub use whatsapp_account::{WhatsAppAccount, WhatsAppAccountFactory};

@@ -2,10 +2,12 @@ import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
 import { Button, Card, Field, Input, Select } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import type { ContactList } from '@/types';
 
 export default function Import({ lists }: { lists: ContactList[] }) {
+    const { path } = useCompany();
     const { data, setData, post, processing, errors } = useForm<{ file: File | null; contact_list_id: string }>({
         file: null,
         contact_list_id: '',
@@ -13,7 +15,7 @@ export default function Import({ lists }: { lists: ContactList[] }) {
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        post('/contacts/import', { forceFormData: true });
+        post(path('/contacts/import'), { forceFormData: true });
     }
 
     return (

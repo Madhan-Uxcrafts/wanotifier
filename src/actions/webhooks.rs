@@ -3,7 +3,7 @@ use serde::Deserialize;
 
 use crate::actions::inbox;
 use crate::models::{
-    AutoReply, Contact, Conversation, Direction, Message, MessageStatus, MessageTemplate, TemplateStatus,
+    AutoReply, Company, Contact, Conversation, Direction, Message, MessageStatus, MessageTemplate, TemplateStatus,
 };
 
 /// The envelope Meta posts to the webhook for every WhatsApp Business Account event.
@@ -154,7 +154,12 @@ async fn record_incoming(incoming: &Incoming, profiles: &[Profile]) -> laravel::
         .and_then(|profile| profile.profile.as_ref())
         .map_or_else(|| phone.clone(), |profile| profile.name.clone());
 
-    let mut contact = Contact::first_or_create(Contact::phone.eq(&phone), create!(Contact { name, .. })).await?;
+    let company = Company::primary().await?;
+    let mut contact = Contact::first_or_create(
+        Contact::company_id.eq(company.id) & Contact::phone.eq(&phone),
+        create!(Contact { name, .. }),
+    )
+    .await?;
 
     let body = incoming
         .text
@@ -163,6 +168,7 @@ async fn record_incoming(incoming: &Incoming, profiles: &[Profile]) -> laravel::
         .map_or_else(|| format!("[{}]", incoming.kind), |text| text.body.clone());
 
     create!(Message {
+        company: &company,
         contact: &contact,
         direction: Direction::Inbound,
         body: &body,
@@ -184,6 +190,7 @@ async fn record_incoming(incoming: &Incoming, profiles: &[Profile]) -> laravel::
     }
 
     let auto_replies = AutoReply::query()
+        .filter(AutoReply::company_id.eq(company.id))
         .filter(AutoReply::is_active())
         .order_by(AutoReply::id)
         .get()

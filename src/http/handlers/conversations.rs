@@ -2,8 +2,9 @@ use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::validation::invalid;
 
-use crate::models::{Contact, Conversation, ConversationStatus, Message, MessageTemplate, User};
+use crate::models::{Company, Contact, Conversation, ConversationStatus, Message, MessageTemplate, User};
 
 const THREAD_LENGTH: u64 = 200;
 
@@ -19,7 +20,7 @@ pub struct InboxFilters {
 #[laravel::input]
 #[validate(authenticated)]
 pub struct StartConversation {
-    #[validate(required, exists(Contact::id))]
+    #[validate(required, exists(Contact::id, filter = Contact::company_id.eq(route::<Company>())))]
     contact_id: i64,
 }
 
@@ -27,15 +28,19 @@ pub struct StartConversation {
 #[validate(authenticated)]
 pub struct ConversationForm {
     status: ConversationStatus,
-    #[validate(exists(User::id))]
     assigned_user_id: Option<u64>,
 }
 
-pub async fn index(user: Authenticated<User>, Query(filters): Query<InboxFilters>) -> laravel::Result<Page> {
+pub async fn index(
+    company: Company,
+    user: Authenticated<User>,
+    Query(filters): Query<InboxFilters>,
+) -> laravel::Result<Page> {
     let view = filters.view.unwrap_or_else(|| "open".to_owned());
     let open = Conversation::status.eq(ConversationStatus::Open);
 
-    let mut conversations = Conversation::query()
+    let mut conversations = company
+        .conversations()
         .with(Conversation::contact.with((Contact::tags, Contact::latest_message)))
         .with(Conversation::assigned_user);
 
@@ -62,13 +67,13 @@ pub async fn index(user: Authenticated<User>, Query(filters): Query<InboxFilters
         .with_query_string();
 
     let counts = props! {
-        open => Conversation::query().filter(open.clone()).count().await?,
-        mine => Conversation::query()
+        open => company.conversations().filter(open.clone()).count().await?,
+        mine => company.conversations()
             .filter(open.clone())
             .filter(Conversation::assigned_user_id.eq(user.id))
             .count()
             .await?,
-        unread => Conversation::query().filter(open).filter(Conversation::unread.eq(true)).count().await?,
+        unread => company.conversations().filter(open).filter(Conversation::unread.eq(true)).count().await?,
     };
 
     Ok(inertia::render(
@@ -77,20 +82,21 @@ pub async fn index(user: Authenticated<User>, Query(filters): Query<InboxFilters
     ))
 }
 
-pub async fn store(Valid(input): Valid<StartConversation>) -> laravel::Result<Redirect> {
+pub async fn store(company: Company, Valid(input): Valid<StartConversation>) -> laravel::Result<Redirect> {
     let conversation = Conversation::first_or_create(
         Conversation::contact_id.eq(input.contact_id),
         create!(Conversation {
+            company: &company,
             last_message_at: laravel::now(),
             ..
         }),
     )
     .await?;
 
-    Ok(redirect!(show, &conversation))
+    Ok(redirect!(show, &company, &conversation))
 }
 
-pub async fn show(mut conversation: Conversation) -> laravel::Result<Page> {
+pub async fn show(company: Company, mut conversation: Conversation) -> laravel::Result<Page> {
     if conversation.unread {
         update!(conversation { unread: false }).await?;
     }
@@ -98,7 +104,8 @@ pub async fn show(mut conversation: Conversation) -> laravel::Result<Page> {
     let contact = Contact::find_or_fail(conversation.contact_id).await?;
     let tags = contact.tags().get().await?;
 
-    let messages: Vec<Message> = Message::query()
+    let messages: Vec<Message> = company
+        .messages()
         .filter(Message::contact_id.eq(contact.id))
         .with(Message::user)
         .order_by(Message::id.desc())
@@ -109,12 +116,13 @@ pub async fn show(mut conversation: Conversation) -> laravel::Result<Page> {
         .rev()
         .collect();
 
-    let templates = MessageTemplate::query()
+    let templates = company
+        .message_templates()
         .filter(MessageTemplate::is_approved())
         .order_by(MessageTemplate::name)
         .get()
         .await?;
-    let users = User::query().order_by(User::name).get().await?;
+    let users = company.users().query().order_by(User::name).get().await?;
     let can_send_text = conversation.can_send_text();
 
     Ok(inertia::render(
@@ -124,17 +132,25 @@ pub async fn show(mut conversation: Conversation) -> laravel::Result<Page> {
 }
 
 pub async fn update(
+    company: Company,
     mut conversation: Conversation,
     Valid(input): Valid<ConversationForm>,
 ) -> laravel::Result<Redirect> {
+    if let Some(user_id) = input.assigned_user_id
+        && conversation.assigned_user_id != Some(user_id)
+        && !company.users().query().filter(User::id.eq(user_id)).exists().await?
+    {
+        invalid!(assigned_user_id => "Choose someone who works in this company.");
+    }
+
     let closing = input.status == ConversationStatus::Closed && conversation.status == ConversationStatus::Open;
 
     update!(conversation { ..input }).await?;
 
     if closing {
         inertia::flash("success", "Conversation closed.")?;
-        return Ok(redirect!(index));
+        return Ok(redirect!(index, &company));
     }
 
-    Ok(redirect!(show, &conversation))
+    Ok(redirect!(show, &company, &conversation))
 }

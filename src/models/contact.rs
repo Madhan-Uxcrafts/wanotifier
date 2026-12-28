@@ -1,12 +1,13 @@
 use laravel::db::Condition;
-use laravel::model::{BelongsToMany, Faker, HasMany, HasOne, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, BelongsToMany, Faker, HasMany, HasOne, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::{ContactList, Conversation, Message, Tag};
+use crate::models::{Company, ContactList, Conversation, Message, Tag};
 
 #[model]
 pub struct Contact {
     pub id: i64,
+    pub company_id: i64,
     pub name: String,
     pub phone: String,
     pub email: Option<String>,
@@ -15,6 +16,8 @@ pub struct Contact {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
+    #[belongs_to]
+    pub company: BelongsTo<Company>,
     #[belongs_to_many]
     pub contact_lists: BelongsToMany<ContactList>,
     #[belongs_to_many]
@@ -44,6 +47,7 @@ pub struct ContactFactory;
 impl ContactFactory {
     fn definition(fake: &mut Faker) -> impl IntoCreate<Contact> {
         create!(Contact {
+            company: Company::factory(),
             name: fake.name(),
             phone: format!("91{}", fake.unique().number(7_000_000_000_i64..=9_999_999_999)),
         })

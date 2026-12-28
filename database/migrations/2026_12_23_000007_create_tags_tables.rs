@@ -4,9 +4,12 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("tags", |table| {
             table.id();
-            table.string("name").unique();
+            table.foreign_id("company_id").constrained().cascade_on_delete();
+            table.string("name");
             table.string("color").length(20).default("slate");
             table.timestamps();
+
+            table.unique(["company_id", "name"]);
         })
         .await?;
 

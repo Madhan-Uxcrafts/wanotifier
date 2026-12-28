@@ -1,7 +1,7 @@
 use app::jobs::SendMessage;
 use app::models::{
-    AutoReply, Campaign, Contact, Conversation, ConversationStatus, Direction, Message, MessageStatus, MessageTemplate,
-    TemplateStatus,
+    AutoReply, Campaign, Company, Contact, Conversation, ConversationStatus, Direction, Message, MessageStatus,
+    MessageTemplate, TemplateStatus,
 };
 use hmac::{Hmac, KeyInit, Mac};
 use laravel::model::{create, update};
@@ -63,9 +63,11 @@ async fn unsigned_payloads_are_rejected(app: Application) {
 
 #[laravel::test(app = app_with_whatsapp)]
 async fn delivery_receipts_update_the_message(app: Application) -> laravel::Result<()> {
-    let campaign = Campaign::factory().create().await?;
+    let company = Company::factory().create().await?;
+    let campaign = Campaign::factory().recycle(&company).create().await?;
     let message = create!(Message {
-        contact: Contact::factory(),
+        company: &company,
+        contact: Contact::factory().recycle(&company),
         campaign: &campaign,
         direction: Direction::Outbound,
         body: "Hello",
@@ -94,6 +96,7 @@ async fn delivery_receipts_update_the_message(app: Application) -> laravel::Resu
 
 #[laravel::test(app = app_with_whatsapp)]
 async fn replies_are_recorded_and_stop_unsubscribes(app: Application) -> laravel::Result<()> {
+    let _company = Company::factory().create().await?;
     let payload = messages_change(json!({
         "contacts": [{ "wa_id": "919876543210", "profile": { "name": "Asha" } }],
         "messages": [{ "id": "wamid.in.1", "from": "919876543210", "type": "text", "text": { "body": "stop" } }],
@@ -119,7 +122,10 @@ async fn replies_are_recorded_and_stop_unsubscribes(app: Application) -> laravel
 
 #[laravel::test(app = app_with_whatsapp)]
 async fn template_reviews_update_the_template(app: Application) -> laravel::Result<()> {
-    let template = create!(MessageTemplate::factory() { meta_template_id: "987" }).await?;
+    let company = Company::factory().create().await?;
+    let template = create!(MessageTemplate::factory() { meta_template_id: "987" })
+        .recycle(&company)
+        .await?;
 
     deliver(
         &app,
@@ -147,6 +153,7 @@ fn text_from(phone: &str, id: &str, body: &str) -> serde_json::Value {
 
 #[laravel::test(app = app_with_whatsapp)]
 async fn replies_open_an_unread_conversation_and_reopen_closed_ones(app: Application) -> laravel::Result<()> {
+    let _company = Company::factory().create().await?;
     deliver(&app, text_from("919876543210", "wamid.in.1", "Hi there"))
         .await
         .assert_ok();
@@ -180,9 +187,12 @@ async fn replies_open_an_unread_conversation_and_reopen_closed_ones(app: Applica
 
 #[laravel::test(app = app_with_whatsapp)]
 async fn matching_messages_get_an_auto_reply(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
     let queue = queue::fake();
-    let auto_reply = AutoReply::factory().create().await?;
-    create!(AutoReply::factory().inactive() { keyword: "price" }).await?;
+    let auto_reply = AutoReply::factory().recycle(&company).create().await?;
+    create!(AutoReply::factory().inactive() { keyword: "price" })
+        .recycle(&company)
+        .await?;
 
     deliver(
         &app,
@@ -206,8 +216,11 @@ async fn matching_messages_get_an_auto_reply(app: Application) -> laravel::Resul
 
 #[laravel::test(app = app_with_whatsapp)]
 async fn opting_out_never_triggers_an_auto_reply_and_start_resubscribes(app: Application) -> laravel::Result<()> {
+    let company = Company::factory().create().await?;
     let queue = queue::fake();
-    create!(AutoReply::factory() { keyword: "stop" }).await?;
+    create!(AutoReply::factory() { keyword: "stop" })
+        .recycle(&company)
+        .await?;
 
     deliver(&app, text_from("919876543210", "wamid.in.1", "STOP"))
         .await

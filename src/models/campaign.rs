@@ -2,11 +2,12 @@ use laravel::db::Json;
 use laravel::model::{BelongsTo, BelongsToMany, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::{Contact, ContactList, Message, MessageTemplate};
+use crate::models::{Company, Contact, ContactList, Message, MessageTemplate};
 
 #[model]
 pub struct Campaign {
     pub id: i64,
+    pub company_id: i64,
     pub title: String,
     pub message_template_id: i64,
     #[default]
@@ -15,6 +16,8 @@ pub struct Campaign {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
+    #[belongs_to]
+    pub company: BelongsTo<Company>,
     #[belongs_to]
     pub message_template: BelongsTo<MessageTemplate>,
     #[belongs_to_many]
@@ -47,6 +50,7 @@ pub struct CampaignFactory;
 impl CampaignFactory {
     fn definition(fake: &mut Faker) -> impl IntoCreate<Campaign> {
         create!(Campaign {
+            company: Company::factory(),
             title: fake.sentence(),
             message_template: MessageTemplate::factory().approved(),
         })

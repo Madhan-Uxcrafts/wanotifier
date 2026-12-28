@@ -7,6 +7,7 @@ use crate::models::{Contact, Direction, Message, MessageStatus, MessageTemplate,
 /// Queues a free-form text to the contact. `user` is the team member who wrote it, or `None` for automatic replies.
 pub async fn send_text(contact: &Contact, body: &str, user: Option<&User>) -> laravel::Result<Message> {
     let message = create!(Message {
+        company_id: contact.company_id,
         contact: contact,
         user_id: user.map(|user| user.id),
         direction: Direction::Outbound,
@@ -32,6 +33,7 @@ pub async fn send_template(
     user: &User,
 ) -> laravel::Result<Message> {
     let message = create!(Message {
+        company_id: contact.company_id,
         contact: contact,
         message_template: template,
         body: template.render(&params),

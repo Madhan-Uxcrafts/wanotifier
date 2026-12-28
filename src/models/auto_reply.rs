@@ -1,8 +1,10 @@
 use laravel::db::Condition;
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
+
+use crate::models::Company;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -15,6 +17,7 @@ pub enum MatchType {
 #[model]
 pub struct AutoReply {
     pub id: i64,
+    pub company_id: i64,
     pub keyword: String,
     pub match_type: MatchType,
     pub reply: String,
@@ -22,6 +25,9 @@ pub struct AutoReply {
     pub active: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[belongs_to]
+    pub company: BelongsTo<Company>,
 }
 
 impl AutoReply {
@@ -46,6 +52,7 @@ pub struct AutoReplyFactory;
 impl AutoReplyFactory {
     fn definition(_fake: &mut Faker) -> impl IntoCreate<AutoReply> {
         create!(AutoReply {
+            company: Company::factory(),
             keyword: "hours",
             match_type: MatchType::Contains,
             reply: "We're open 9am to 6pm, Monday to Saturday.",

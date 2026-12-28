@@ -4,9 +4,20 @@ export interface User {
     email: string;
 }
 
+export interface Company {
+    name: string;
+    slug: string;
+}
+
+export interface CurrentCompany extends Company {
+    can_manage: boolean;
+}
+
 export interface SharedProps {
     name: string;
     auth: { user: User | null };
+    company: CurrentCompany | null;
+    companies: Company[];
     whatsappConfigured: boolean;
     unreadConversations: number;
     [key: string]: unknown;

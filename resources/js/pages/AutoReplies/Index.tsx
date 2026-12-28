@@ -1,18 +1,23 @@
 import { Link, router } from '@inertiajs/react';
 
 import { Badge, Card, EmptyState, LinkButton } from '@/components/ui';
+import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import type { AutoReply } from '@/types';
 
 export default function Index({ auto_replies }: { auto_replies: AutoReply[] }) {
+    const { company, path } = useCompany();
     function destroy(autoReply: AutoReply) {
         if (confirm(`Delete the auto-reply for "${autoReply.keyword}"?`)) {
-            router.delete(`/auto-replies/${autoReply.id}`, { preserveScroll: true });
+            router.delete(path(`/auto-replies/${autoReply.id}`), { preserveScroll: true });
         }
     }
 
     return (
-        <AppLayout title="Auto-replies" actions={<LinkButton href="/auto-replies/create">New auto-reply</LinkButton>}>
+        <AppLayout
+            title="Auto-replies"
+            actions={company.can_manage && <LinkButton href={path('/auto-replies/create')}>New auto-reply</LinkButton>}
+        >
             <Card>
                 <p className="mb-4 text-sm text-slate-500">
                     When an incoming message matches a keyword, the reply is sent straight away. The first match wins,
@@ -49,18 +54,23 @@ export default function Index({ auto_replies }: { auto_replies: AutoReply[] }) {
                                             <Badge status={autoReply.active ? 'active' : 'paused'} />
                                         </td>
                                         <td className="py-2.5 text-right whitespace-nowrap">
-                                            <Link
-                                                href={`/auto-replies/${autoReply.id}/edit`}
-                                                className="text-emerald-700 hover:underline"
-                                            >
-                                                Edit
-                                            </Link>
-                                            <button
-                                                onClick={() => destroy(autoReply)}
-                                                className="ml-4 text-rose-600 hover:underline"
-                                            >
-                                                Delete
-                                            </button>
+                                            {company.can_manage && (
+                                                <>
+                                                    {' '}
+                                                    <Link
+                                                        href={path(`/auto-replies/${autoReply.id}/edit`)}
+                                                        className="text-emerald-700 hover:underline"
+                                                    >
+                                                        Edit
+                                                    </Link>
+                                                    <button
+                                                        onClick={() => destroy(autoReply)}
+                                                        className="ml-4 text-rose-600 hover:underline"
+                                                    >
+                                                        Delete
+                                                    </button>
+                                                </>
+                                            )}{' '}
                                         </td>
                                     </tr>
                                 ))}

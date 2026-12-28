@@ -3,7 +3,7 @@ use laravel::model::{ModelList, create, update};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::models::{Contact, ContactList, Tag};
+use crate::models::{Company, Contact, ContactList, Tag};
 
 #[laravel::query]
 pub struct ContactFilters {
@@ -28,16 +28,16 @@ pub struct ContactForm {
     subscribed: bool,
     #[fill(skip)]
     #[serde(default)]
-    #[validate(bail, max_items(50), each(exists(ContactList::id)))]
+    #[validate(bail, max_items(50), each(exists(ContactList::id, filter = ContactList::company_id.eq(route::<Company>()))))]
     list_ids: Vec<i64>,
     #[fill(skip)]
     #[serde(default)]
-    #[validate(bail, max_items(50), each(exists(Tag::id)))]
+    #[validate(bail, max_items(50), each(exists(Tag::id, filter = Tag::company_id.eq(route::<Company>()))))]
     tag_ids: Vec<i64>,
 }
 
-pub async fn index(Query(filters): Query<ContactFilters>) -> laravel::Result<Page> {
-    let mut contacts = Contact::query().with((Contact::contact_lists, Contact::tags));
+pub async fn index(company: Company, Query(filters): Query<ContactFilters>) -> laravel::Result<Page> {
+    let mut contacts = company.contacts().with((Contact::contact_lists, Contact::tags));
 
     if !filters.search.is_empty() {
         contacts = contacts.filter(Contact::name.contains(&filters.search) | Contact::phone.contains(&filters.search));
@@ -57,8 +57,8 @@ pub async fn index(Query(filters): Query<ContactFilters>) -> laravel::Result<Pag
         .await?
         .with_query_string();
 
-    let lists = ContactList::query().order_by(ContactList::name).get().await?;
-    let tags = Tag::query().order_by(Tag::name).get().await?;
+    let lists = company.contact_lists().order_by(ContactList::name).get().await?;
+    let tags = company.tags().order_by(Tag::name).get().await?;
 
     Ok(inertia::render(
         "Contacts/Index",
@@ -66,9 +66,9 @@ pub async fn index(Query(filters): Query<ContactFilters>) -> laravel::Result<Pag
     ))
 }
 
-pub async fn create() -> laravel::Result<Page> {
-    let lists = ContactList::query().order_by(ContactList::name).get().await?;
-    let tags = Tag::query().order_by(Tag::name).get().await?;
+pub async fn create(company: Company) -> laravel::Result<Page> {
+    let lists = company.contact_lists().order_by(ContactList::name).get().await?;
+    let tags = company.tags().order_by(Tag::name).get().await?;
 
     Ok(inertia::render(
         "Contacts/Form",
@@ -82,10 +82,11 @@ pub async fn create() -> laravel::Result<Page> {
     ))
 }
 
-pub async fn store(Valid(input): Valid<ContactForm>) -> laravel::Result<Redirect> {
-    let phone = unique_phone(&input.phone, None).await?;
+pub async fn store(company: Company, Valid(input): Valid<ContactForm>) -> laravel::Result<Redirect> {
+    let phone = unique_phone(&company, &input.phone, None).await?;
 
     let contact = create!(Contact {
+        company: &company,
         phone: &phone,
         ..&input
     })
@@ -95,14 +96,14 @@ pub async fn store(Valid(input): Valid<ContactForm>) -> laravel::Result<Redirect
 
     inertia::flash("success", "Contact added.")?;
 
-    Ok(redirect!(index))
+    Ok(redirect!(index, &company))
 }
 
-pub async fn edit(contact: Contact) -> laravel::Result<Page> {
+pub async fn edit(company: Company, contact: Contact) -> laravel::Result<Page> {
     let list_ids = contact.contact_lists().get().await?.keys();
     let tag_ids = contact.tags().get().await?.keys();
-    let lists = ContactList::query().order_by(ContactList::name).get().await?;
-    let tags = Tag::query().order_by(Tag::name).get().await?;
+    let lists = company.contact_lists().order_by(ContactList::name).get().await?;
+    let tags = company.tags().order_by(Tag::name).get().await?;
 
     Ok(inertia::render(
         "Contacts/Form",
@@ -110,8 +111,12 @@ pub async fn edit(contact: Contact) -> laravel::Result<Page> {
     ))
 }
 
-pub async fn update(mut contact: Contact, Valid(input): Valid<ContactForm>) -> laravel::Result<Redirect> {
-    let phone = unique_phone(&input.phone, Some(contact.id)).await?;
+pub async fn update(
+    company: Company,
+    mut contact: Contact,
+    Valid(input): Valid<ContactForm>,
+) -> laravel::Result<Redirect> {
+    let phone = unique_phone(&company, &input.phone, Some(contact.id)).await?;
 
     update!(contact {
         phone: &phone,
@@ -123,21 +128,21 @@ pub async fn update(mut contact: Contact, Valid(input): Valid<ContactForm>) -> l
 
     inertia::flash("success", "Contact updated.")?;
 
-    Ok(redirect!(index))
+    Ok(redirect!(index, &company))
 }
 
-pub async fn destroy(contact: Contact) -> laravel::Result<Redirect> {
+pub async fn destroy(company: Company, contact: Contact) -> laravel::Result<Redirect> {
     contact.delete().await?;
 
     inertia::flash("success", "Contact deleted.")?;
 
-    Ok(redirect!(index))
+    Ok(redirect!(index, &company))
 }
 
-async fn unique_phone(phone: &str, ignore: Option<i64>) -> laravel::Result<String> {
+async fn unique_phone(company: &Company, phone: &str, ignore: Option<i64>) -> laravel::Result<String> {
     let phone = Contact::normalize_phone(phone);
 
-    let mut existing = Contact::query().filter(Contact::phone.eq(&phone));
+    let mut existing = company.contacts().filter(Contact::phone.eq(&phone));
     if let Some(id) = ignore {
         existing = existing.filter(Contact::id.ne(id));
     }
