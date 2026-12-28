@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::{
     ApiKey, AutoReply, Campaign, Contact, ContactImport, ContactList, Conversation, Invitation, MediaFile, Message,
-    MessageTemplate, QuickReply, SmartSegment, Tag, Trigger, User, Webhook, WhatsAppAccount,
+    MessageTemplate, QuickReply, SmartSegment, Tag, Team, Trigger, User, Webhook, WhatsAppAccount,
 };
 
 /// First URL segments the app uses itself, so no company may take them as its slug.
@@ -53,6 +53,16 @@ impl Role {
     pub fn can_assign(self, other: Role) -> bool {
         self == Role::Owner || self == Role::Admin && other != Role::Owner
     }
+}
+
+/// Which chats an agent may see. Owners and admins always see every chat.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatAccess {
+    All,
+    /// Their own chats and those of the teams they are in.
+    Teams,
+    Own,
 }
 
 /// A tenant: every contact, template, broadcast and conversation belongs to exactly one company.
@@ -109,6 +119,8 @@ pub struct Company {
     #[has_many]
     pub quick_replies: HasMany<QuickReply>,
     #[has_many]
+    pub teams: HasMany<Team>,
+    #[has_many]
     pub media_files: HasMany<MediaFile>,
 }
 
@@ -125,8 +137,23 @@ impl Company {
 #[join_row(table = "memberships")]
 pub struct Membership {
     pub role: Role,
+    #[default]
+    pub chat_access: ChatAccess,
+    /// How long a chat may stay unread before this member gets an email, or `None` for no emails.
+    pub unread_email_minutes: Option<i32>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl Membership {
+    /// The chats this member may see, whatever is saved for a manager.
+    pub fn visible_chats(&self) -> ChatAccess {
+        if self.role.can_manage() {
+            ChatAccess::All
+        } else {
+            self.chat_access
+        }
+    }
 }
 
 pub struct CompanyPolicy;

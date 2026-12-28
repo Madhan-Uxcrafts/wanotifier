@@ -1,0 +1,18 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>Chats are waiting for an answer</h1>
+    <p>Nobody has opened these {{ company }} chats yet:</p>
+
+    <p>
+        {% for chat in chats %}<a href="{{ chat.url }}">{{ chat.name }}</a>: {{ chat.messages }} unread message{{ "" if chat.messages == 1 else "s" }}<br>
+        {% endfor %}{% if more %}And {{ more }} more chat{{ "" if more == 1 else "s" }}.{% endif %}
+    </p>
+
+    {{ mail.button("Open the inbox", url) }}
+{% endblock %}
+
+{% block subcopy %}
+    {% call mail.subcopy() %}You get this email because you asked for it. <a href="{{ settings_url }}">Change when you get it, or turn it off</a>.{% endcall %}
+{% endblock %}

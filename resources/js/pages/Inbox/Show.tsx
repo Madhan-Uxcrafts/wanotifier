@@ -10,12 +10,16 @@ import AppLayout from '@/layouts/AppLayout';
 import {
     type Contact,
     type Conversation,
+    type ConversationAssignment,
     type Message,
     type MessageTemplate,
     type SharedProps,
     type Tag,
+    type Team,
     type User,
+    describeAssignment,
     formatDate,
+    formatTime,
 } from '@/types';
 import {
     type MediaFile,
@@ -31,10 +35,12 @@ interface Props {
     contact: Contact;
     tags: Tag[];
     messages: Message[];
+    assignments: ConversationAssignment[];
     media: MediaFile[];
     quick_replies: QuickReply[];
     templates: MessageTemplate[];
     users: User[];
+    teams: Team[];
     can_send_text: boolean;
 }
 
@@ -43,10 +49,12 @@ export default function Show({
     contact,
     tags,
     messages,
+    assignments,
     media,
     quick_replies,
     templates,
     users,
+    teams,
     can_send_text,
 }: Props) {
     const { path } = useCompany();
@@ -54,18 +62,23 @@ export default function Show({
     const [mode, setMode] = useState<'text' | 'template'>(can_send_text ? 'text' : 'template');
     const thread = useRef<HTMLDivElement>(null);
 
-    usePoll(5_000, { only: ['conversation', 'messages', 'media', 'can_send_text', 'unreadConversations'] });
+    usePoll(5_000, {
+        only: ['conversation', 'messages', 'assignments', 'media', 'can_send_text', 'unreadConversations'],
+    });
 
     useEffect(() => {
         thread.current?.scrollTo({ top: thread.current.scrollHeight });
     }, [messages.length]);
 
-    function updateConversation(changes: Partial<Pick<Conversation, 'status' | 'assigned_user_id'>>) {
+    function updateConversation(
+        changes: Partial<Pick<Conversation, 'status' | 'assigned_user_id' | 'assigned_team_id'>>,
+    ) {
         router.put(
             path(`/conversations/${conversation.id}`),
             {
                 status: conversation.status,
                 assigned_user_id: conversation.assigned_user_id,
+                assigned_team_id: conversation.assigned_team_id,
                 ...changes,
             },
             { preserveScroll: true },
@@ -98,9 +111,19 @@ export default function Show({
                                 No messages yet. Send an approved template to start the conversation.
                             </p>
                         )}
-                        {messages.map((message) => (
-                            <Bubble key={message.id} message={message} media={media} />
-                        ))}
+                        {timeline(messages, assignments).map((item) =>
+                            'direction' in item ? (
+                                <Bubble key={`message-${item.id}`} message={item} media={media} />
+                            ) : (
+                                <p
+                                    key={`assignment-${item.id}`}
+                                    title={formatDate(item.created_at)}
+                                    className="py-1 text-center text-xs text-slate-600"
+                                >
+                                    {describeAssignment(item)}, {formatTime(item.created_at)}
+                                </p>
+                            ),
+                        )}
                     </div>
 
                     <div className="border-t border-slate-200 p-4">
@@ -170,6 +193,27 @@ export default function Show({
                     </Card>
 
                     <Card title="Assignment">
+                        {teams.length > 0 && (
+                            <div className="mb-3">
+                                <Field label="Team">
+                                    <Select
+                                        value={conversation.assigned_team_id ?? ''}
+                                        onChange={(event) =>
+                                            updateConversation({
+                                                assigned_team_id: Number(event.target.value) || null,
+                                            })
+                                        }
+                                    >
+                                        <option value="">No team</option>
+                                        {teams.map((team) => (
+                                            <option key={team.id} value={team.id}>
+                                                {team.name}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                </Field>
+                            </div>
+                        )}
                         <Field label="Handled by">
                             <Select
                                 value={conversation.assigned_user_id ?? ''}
@@ -200,6 +244,14 @@ export default function Show({
             </div>
         </AppLayout>
     );
+}
+
+/** The messages with the changes of who handles the chat between them. `messages` may leave out the oldest. */
+function timeline(messages: Message[], assignments: ConversationAssignment[]): (Message | ConversationAssignment)[] {
+    const start = messages.length > 0 ? messages[0].created_at : '';
+    const changes = assignments.filter((change) => messages.length < 200 || change.created_at >= start);
+
+    return [...messages, ...changes.reverse()].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
 }
 
 function Bubble({ message, media }: { message: Message; media: MediaFile[] }) {

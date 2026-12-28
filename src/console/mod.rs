@@ -6,7 +6,7 @@ mod super_admin;
 use laravel::console::Console;
 use laravel::schedule::{self, Schedule};
 
-use crate::actions::{campaign_retries, campaign_summaries, campaigns, logs};
+use crate::actions::{campaign_retries, campaign_summaries, campaigns, logs, unread_notices};
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
@@ -15,6 +15,11 @@ fn schedule(schedule: &mut Schedule) {
     schedule
         .call(run_broadcasts)
         .name("run-broadcasts")
+        .every_minute()
+        .on_one_runner();
+    schedule
+        .call(unread_notices::send_due)
+        .name("send-unread-notices")
         .every_minute()
         .on_one_runner();
 }

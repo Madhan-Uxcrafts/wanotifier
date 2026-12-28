@@ -1,10 +1,11 @@
 use laravel::auth::Authenticated;
 use laravel::inertia;
-use laravel::model::create;
 use laravel::prelude::*;
+use laravel::validation::invalid;
 
-use crate::http::handlers::conversation_replies::{approved_template, send_template};
-use crate::models::{Company, Contact, Conversation, TemplateValues, User};
+use crate::http::handlers::conversation_replies::{approved_template, ensure_can_use, send_template};
+use crate::http::handlers::conversations::{HIDDEN_CHAT, conversation_with, has_hidden_chat};
+use crate::models::{Company, Contact, TemplateValues, User};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -26,25 +27,21 @@ pub async fn store(
     contact: Contact,
     Valid(input): Valid<TemplateMessage>,
 ) -> laravel::Result<Redirect> {
+    if has_hidden_chat(&contact, &user).await? {
+        invalid!(message_template_id => HIDDEN_CHAT);
+    }
+
     let values = TemplateValues {
         header_media_id: input.header_media_id,
         body_params: input.body_params,
         button_params: input.button_params,
     };
+    ensure_can_use(&user, company.id, values.header_media_id).await?;
     let template = approved_template(company.id, input.message_template_id, &values).await?;
 
     send_template(&contact, &template, values, &user).await?;
 
-    let mut conversation = Conversation::first_or_create(
-        Conversation::contact_id.eq(contact.id),
-        create!(Conversation {
-            company: &company,
-            last_message_at: laravel::now(),
-            ..
-        }),
-    )
-    .await?;
-    conversation.record_outbound().await?;
+    conversation_with(&contact, &user).await?.record_reply(&user).await?;
 
     inertia::flash("success", format!("Template queued for {}.", contact.name))?;
 
