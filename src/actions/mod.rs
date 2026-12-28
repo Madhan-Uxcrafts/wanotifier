@@ -8,6 +8,7 @@ pub mod contacts;
 pub mod inbox;
 pub mod invitations;
 pub mod logs;
+pub mod media;
 pub mod outgoing_webhooks;
 pub mod sending_limits;
 pub mod templates;

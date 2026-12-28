@@ -12,6 +12,8 @@ pub struct WhatsAppAccount {
     pub company_id: i64,
     pub phone_number_id: String,
     pub business_account_id: String,
+    /// The Meta app that the token belongs to, which uploading a template's sample file needs.
+    pub app_id: Option<String>,
     #[serde(skip)]
     pub access_token: Encrypted<String>,
     #[serde(skip)]

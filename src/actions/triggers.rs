@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::actions::contacts::{self, ContactDetails};
 use crate::actions::sending_limits::{self, LimitReached};
+use crate::actions::templates;
 use crate::jobs::QueueTriggered;
 use crate::models::{
     Company, Contact, ContactList, Direction, Message, MessageStatus, MessageTemplate, RecipientResult, TemplateStatus,
@@ -29,6 +30,8 @@ pub enum CannotFire {
     TemplateNotApproved,
     #[error("The template has changed and needs other values. Edit the notification.")]
     WrongValues,
+    #[error("The template needs a header file or button values, which a notification can't fill in.")]
+    NeedsMoreThanVariables,
     #[error("The request names no recipients.")]
     NoRecipients,
     #[error("A request may name at most {MAX_RECIPIENTS} recipients.")]
@@ -157,6 +160,7 @@ async fn accept(
                 message_template: &template,
                 body: template.render(params),
                 template_params: Json(params.clone()),
+                template_header_media_id: template.header_media_id,
                 direction: Direction::Outbound,
                 status: MessageStatus::Queued,
             })
@@ -197,6 +201,9 @@ async fn template_of(trigger: &Trigger) -> laravel::Result<MessageTemplate> {
         .ok_or(CannotFire::TemplateNotApproved)?;
     if template.variable_count() != trigger.variables.len() {
         return Err(CannotFire::WrongValues.into());
+    }
+    if !templates::needs_only_variables(&template).await? {
+        return Err(CannotFire::NeedsMoreThanVariables.into());
     }
 
     Ok(template)

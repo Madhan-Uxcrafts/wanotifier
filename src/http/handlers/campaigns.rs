@@ -8,11 +8,12 @@ use laravel::validation::invalid;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::{campaign_summaries, sending_limits};
+use crate::actions::{campaign_summaries, sending_limits, templates};
 use crate::http::handlers::contacts::{lists_in, tags_in};
+use crate::http::handlers::conversations::media_in;
 use crate::models::{
     Campaign, Company, Contact, ContactAttribute, ContactList, Message, MessageStatus, MessageTemplate, SmartSegment,
-    Tag, TemplateStatus, User,
+    Tag, TemplateStatus, TemplateValues, User,
 };
 
 #[laravel::input(fills = Campaign)]
@@ -25,6 +26,10 @@ pub struct CampaignForm {
     #[serde(default)]
     #[validate(max_items(20), each(required, max_length(1024)))]
     body_params: Vec<String>,
+    header_media_id: Option<i64>,
+    #[serde(default)]
+    #[validate(max_items(10), each(max_length(2000)))]
+    button_params: Vec<String>,
     #[fill(skip)]
     #[serde(default)]
     #[validate(bail, max_items(50), each(exists(ContactList::id, filter = ContactList::company_id.eq(route::<Company>()))))]
@@ -247,6 +252,11 @@ async fn form(company: &Company, campaign: Option<&Campaign>) -> laravel::Result
         .get()
         .await?;
     let segments = company.smart_segments().order_by(SmartSegment::name).get().await?;
+    let media_ids = templates
+        .iter()
+        .filter_map(|template| template.header_media_id)
+        .chain(campaign.and_then(|campaign| campaign.header_media_id))
+        .collect();
 
     let saved = match campaign {
         Some(campaign) => Some(json!({
@@ -272,6 +282,7 @@ async fn form(company: &Company, campaign: Option<&Campaign>) -> laravel::Result
             lists => lists_in(company.id).await?,
             tags => tags_in(company.id).await?,
             attribute_names => ContactAttribute::names_for(company.id).await?,
+            media => media_in(company.id, media_ids).await?,
             timezone => company.timezone.clone(),
         },
     ))
@@ -288,11 +299,13 @@ async fn check(company: &Company, input: &CampaignForm) -> laravel::Result<()> {
         invalid!(body_params => format!("This template needs {} variable values.", template.variable_count()));
     }
 
-    for (index, param) in input.body_params.iter().enumerate() {
-        if let Some(detail) = Contact::unknown_detail(company.id, param).await? {
-            invalid!(format!("body_params.{index}") => format!("None of your contacts has a detail called “{detail}”."));
-        }
-    }
+    let values = TemplateValues {
+        header_media_id: input.header_media_id,
+        body_params: input.body_params.clone(),
+        button_params: input.button_params.clone(),
+    };
+    templates::check_values(&template, &values).await?;
+    templates::check_details(company.id, &values).await?;
 
     if input.contact_list_ids.is_empty() && input.smart_segment_ids.is_empty() {
         invalid!(contact_list_ids => "Choose at least one list or smart segment.");

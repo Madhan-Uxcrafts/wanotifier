@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use app::models::{Company, Role, User};
-use laravel::db;
+use app::models::{Company, MessageContent, Role, User};
+use laravel::db::{self, Json};
 use laravel::testing::prelude::*;
 
 const TABLES: [&str; 8] = [
@@ -55,6 +55,13 @@ async fn a_database_from_before_companies_can_be_upgraded(app: Application) -> l
     }
     assert_eq!(User::find_or_fail(1).await?.role_in(&company).await?, Some(Role::Owner));
     assert_eq!(User::find_or_fail(2).await?.role_in(&company).await?, Some(Role::Admin));
+
+    let (keywords, content) = db::table("auto_replies")
+        .select(["keywords", "content"])
+        .first_or_fail::<(Json<Vec<String>>, MessageContent)>()
+        .await?;
+    assert_eq!(keywords.len(), 1);
+    assert!(matches!(content, MessageContent::Text { body } if !body.is_empty()));
 
     let upgraded = schema().await?;
     app.command("migrate:fresh --force").await.assert_successful();

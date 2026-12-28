@@ -83,6 +83,10 @@ impl Contact {
             .collect()
     }
 
+    pub fn personalize_all(&self, texts: &[String]) -> Vec<String> {
+        texts.iter().map(|text| self.personalize(text)).collect()
+    }
+
     /// The first detail that the text uses without a fallback and this contact doesn't have.
     pub fn missing_detail<'a>(&self, text: &'a str) -> Option<&'a str> {
         required_details(text).find(|name| self.detail(name).is_none())

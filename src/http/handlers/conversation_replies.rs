@@ -2,21 +2,30 @@ use laravel::auth::Authenticated;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::actions::inbox::{self, MissingDetail};
+use crate::actions::inbox::MissingDetail;
 use crate::actions::sending_limits::LimitReached;
+use crate::actions::{inbox, templates};
 use crate::http::handlers::conversations;
-use crate::models::{Company, Contact, Conversation, MessageTemplate, TemplateStatus, User};
+use crate::models::{
+    Company, Contact, Conversation, MessageContent, MessageTemplate, TemplateStatus, TemplateValues, User,
+};
 
 #[laravel::input]
 #[validate(authenticated)]
 pub struct Reply {
+    /// Plain text, which is short for a text `content`.
     #[validate(max_length(4096))]
     body: Option<String>,
+    content: Option<MessageContent>,
     #[validate(exists(MessageTemplate::id, filter = MessageTemplate::company_id.eq(route::<Company>())))]
     message_template_id: Option<i64>,
     #[serde(default)]
     #[validate(max_items(20), each(required, max_length(1024)))]
     body_params: Vec<String>,
+    header_media_id: Option<i64>,
+    #[serde(default)]
+    #[validate(max_items(10), each(max_length(2000)))]
+    button_params: Vec<String>,
 }
 
 pub async fn store(
@@ -29,20 +38,31 @@ pub async fn store(
 
     match input.message_template_id {
         Some(template_id) => {
-            let template = approved_template(contact.company_id, template_id, &input.body_params).await?;
+            let values = TemplateValues {
+                header_media_id: input.header_media_id,
+                body_params: input.body_params,
+                button_params: input.button_params,
+            };
+            let template = approved_template(contact.company_id, template_id, &values).await?;
 
-            send_template(&contact, &template, input.body_params, &user).await?;
+            send_template(&contact, &template, values, &user).await?;
         }
         None => {
-            let body = input.body.as_deref().map(str::trim).unwrap_or_default();
-            if body.is_empty() {
+            let field = if input.content.is_some() { "content" } else { "body" };
+            let content = input
+                .content
+                .unwrap_or_else(|| MessageContent::text(input.body.unwrap_or_default()))
+                .normalized();
+            if content == MessageContent::text("") {
                 invalid!(body => "Write a message to send.");
             }
             if !conversation.can_send_text() {
                 invalid!(body => "It's been more than 24 hours since this contact last wrote, so WhatsApp only allows a template now.");
             }
 
-            inbox::send_text(&contact, body, Some(&*user)).await?;
+            content.validate(company.id, field).await?;
+
+            inbox::send_content(&contact, content, Some(&*user)).await?;
         }
     }
 
@@ -51,7 +71,11 @@ pub async fn store(
     Ok(redirect!(conversations::show, &company, &conversation))
 }
 
-pub(super) async fn approved_template(company_id: i64, id: i64, params: &[String]) -> laravel::Result<MessageTemplate> {
+pub(super) async fn approved_template(
+    company_id: i64,
+    id: i64,
+    values: &TemplateValues,
+) -> laravel::Result<MessageTemplate> {
     let template = MessageTemplate::first_where(
         MessageTemplate::company_id.eq(company_id)
             & MessageTemplate::id.eq(id)
@@ -62,9 +86,7 @@ pub(super) async fn approved_template(company_id: i64, id: i64, params: &[String
     let Some(template) = template else {
         invalid!(message_template_id => "Only templates approved by Meta can be sent.");
     };
-    if params.len() != template.variable_count() {
-        invalid!(body_params => "Fill in every variable in the template.");
-    }
+    templates::check_values(&template, values).await?;
 
     Ok(template)
 }
@@ -73,10 +95,10 @@ pub(super) async fn approved_template(company_id: i64, id: i64, params: &[String
 pub(super) async fn send_template(
     contact: &Contact,
     template: &MessageTemplate,
-    params: Vec<String>,
+    values: TemplateValues,
     user: &User,
 ) -> laravel::Result<()> {
-    match inbox::send_template(contact, template, params, Some(user)).await {
+    match Box::pin(inbox::send_template(contact, template, values, Some(user))).await {
         Ok(_) => Ok(()),
         Err(error) if error.is::<MissingDetail>() => invalid!(body_params => error.to_string()),
         Err(error) if error.is::<LimitReached>() => invalid!(message_template_id => error.to_string()),

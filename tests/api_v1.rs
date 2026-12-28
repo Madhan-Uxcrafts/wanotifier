@@ -1,8 +1,9 @@
 use app::jobs::SendMessage;
 use app::models::{
-    ApiKey, Company, CompanyStatus, Contact, ContactAttribute, ContactList, Conversation, Direction, Message,
-    MessageStatus, MessageTemplate, Role, Tag, User, WhatsAppAccount,
+    ApiKey, Company, CompanyStatus, Contact, ContactAttribute, ContactList, Conversation, Direction, MediaFile,
+    MediaKind, Message, MessageStatus, MessageTemplate, Role, Tag, User, WhatsAppAccount,
 };
+use laravel::db::Json;
 use laravel::model::{create, update};
 use laravel::queue;
 use laravel::testing::prelude::*;
@@ -500,6 +501,63 @@ async fn a_message_is_either_text_or_a_template_and_needs_whatsapp(app: Applicat
         .json(json!({ "to": "919876543210", "text": "Hi" }))
         .await
         .assert_status(409);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn templates_use_contact_details_and_their_own_file(app: Application) -> laravel::Result<()> {
+    let _queue = queue::fake();
+    let (company, token) = company_with_key().await?;
+    let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    let file = MediaFile::factory().recycle(&company).create().await?;
+    let buttons = serde_json::from_value(json!([{ "kind": "copy_code", "text": "Copy code", "value": "SAMPLE" }]))?;
+    let photo = create!(MessageTemplate::factory().approved() {
+        name: "photo", body: "Hi {{1}}", header_media_kind: MediaKind::Image, header_media_id: file.id,
+    })
+    .recycle(&company)
+    .await?;
+    create!(MessageTemplate::factory().approved() {
+        name: "no_file", body: "Hi", header_media_kind: MediaKind::Image,
+    })
+    .recycle(&company)
+    .await?;
+    let code = create!(MessageTemplate::factory().approved() { name: "code", body: "Hi", buttons: Json(buttons) })
+        .recycle(&company)
+        .await?;
+    create!(Contact::factory() { phone: "919876543210", name: "Asha Rao" })
+        .recycle(&company)
+        .await?;
+    let send = async |name: &str, variables: serde_json::Value| {
+        app.post("/api/v1/messages")
+            .token(&token)
+            .json(json!({ "to": "919876543210", "template": { "name": name, "variables": variables } }))
+            .await
+    };
+
+    send("no_file", json!([])).await.assert_unprocessable();
+    send("code", json!([])).await.assert_unprocessable();
+    send("photo", json!(["{city}"])).await.assert_unprocessable();
+    app.assert_database_count("messages", 0).await;
+
+    send("photo", json!(["{name}"]))
+        .await
+        .assert_status(202)
+        .assert_json(json!({ "data": { "type": "template", "text": "Hi Asha Rao" } }));
+    let message = Message::query().first_or_fail().await?;
+    assert_eq!(message.template_header_media_id, Some(file.id));
+
+    // Triggered messages have the same limits...
+    let save = |template: &MessageTemplate, variables: serde_json::Value| {
+        app.post(format!("/{}/triggers", company.slug))
+            .acting_as(&user)
+            .json(json!({
+                "title": "Order", "message_template_id": template.id, "audience": "request",
+                "mapping": { "phone": "phone" }, "variables": variables,
+            }))
+    };
+    save(&code, json!([])).await.assert_invalid(&["message_template_id"]);
+    save(&photo, json!([{ "path": "name" }])).await.assert_valid(&[]);
 
     Ok(())
 }

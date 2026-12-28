@@ -1,18 +1,8 @@
 import { router } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 
-import {
-    Badge,
-    Button,
-    Card,
-    EmptyState,
-    Input,
-    LinkButton,
-    MessagePreview,
-    Pagination,
-    Select,
-    TagPill,
-} from '@/components/ui';
+import { TemplatePreview } from '@/components/templates';
+import { Badge, Button, Card, EmptyState, Input, LinkButton, Pagination, Select, TagPill } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import {
@@ -27,7 +17,6 @@ import {
     campaignState,
     formatDate,
     formatInTimezone,
-    renderBody,
 } from '@/types';
 
 type ResultStatus = Exclude<MessageStatus, 'received'>;
@@ -188,12 +177,7 @@ export default function Show({
                 </div>
 
                 <Card title="Message">
-                    <MessagePreview
-                        header={template.header_text}
-                        body={renderBody(template.body, campaign.body_params)}
-                        footer={template.footer}
-                        buttons={template.buttons}
-                    />
+                    <TemplatePreview template={template} values={campaign} />
                     <dl className="mt-4 space-y-2 text-sm">
                         <Detail label="Template">{template.name}</Detail>
                         <Detail label="Lists">{audience || '—'}</Detail>

@@ -185,6 +185,12 @@ export default function ApiDocs({ api_url }: { api_url: string }) {
       "variables": ["Asha", "1042"]
     }
   }'`}</CodeBlock>
+                <p>
+                    A variable can use the contact’s own details, such as <code>{'{first_name}'}</code>, or{' '}
+                    <code>{'{city|your city}'}</code> with words for contacts who lack it. A template with a file in its
+                    header sends the file that was saved with it. Templates whose buttons need a value can’t be sent
+                    here.
+                </p>
                 <CodeBlock>{`{ "to": "+919876543210", "text": "Your table is ready." }`}</CodeBlock>
                 <p>The answer has status 202, which means that the message is waiting to go out.</p>
                 <CodeBlock>{message}</CodeBlock>
@@ -192,7 +198,9 @@ export default function ApiDocs({ api_url }: { api_url: string }) {
                 <Endpoint method="GET" uri="/v1/messages/{id}" />
                 <p>
                     Returns the message with its current status: queued, sent, delivered, read or failed. A failed
-                    message says why in <code>error</code>. Use a webhook to hear about changes without asking.
+                    message says why in <code>error</code>. Use a webhook to hear about changes without asking. The{' '}
+                    <code>type</code> is <code>text</code>, <code>template</code>, or what else was sent or received,
+                    such as <code>image</code>, <code>document</code>, <code>buttons</code> or <code>location</code>.
                 </p>
             </Section>
 

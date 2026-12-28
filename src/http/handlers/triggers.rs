@@ -3,6 +3,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
+use crate::actions::templates;
 use crate::http::handlers::api;
 use crate::http::handlers::contacts::lists_in;
 use crate::models::{
@@ -212,6 +213,9 @@ async fn check(input: &TriggerForm) -> laravel::Result<()> {
     let template = MessageTemplate::find_or_fail(input.message_template_id).await?;
     if template.status != TemplateStatus::Approved {
         invalid!(message_template_id => "Choose a template that WhatsApp has approved.");
+    }
+    if !templates::needs_only_variables(&template).await? {
+        invalid!(message_template_id => "This template needs a header file or button values, which a notification can't fill in.");
     }
     if input.variables.len() != template.variable_count() {
         invalid!(variables => format!("This template needs {} variable values.", template.variable_count()));

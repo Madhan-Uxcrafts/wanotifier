@@ -1,7 +1,8 @@
 import { Link, useForm, useHttp } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 
-import { VariableInput } from '@/components/VariableInput';
+import { useMediaFiles } from '@/components/media';
+import { BodyVariables, HeaderAndButtonValues, TemplatePreview, startingValues } from '@/components/templates';
 import { Button, Card, EmptyState, Field, Input, LinkButton, MessagePreview, Select, TagPill } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
@@ -11,9 +12,9 @@ import {
     type MessageTemplate,
     type SmartSegment,
     type Tag,
-    renderBody,
     variableCount,
 } from '@/types';
+import type { MediaFile } from '@/types/messages';
 
 interface Audience {
     contact_list_ids: number[];
@@ -30,6 +31,7 @@ interface Props {
     segments: SmartSegment[];
     tags: Tag[];
     attribute_names: string[];
+    media: MediaFile[];
     timezone: string;
 }
 
@@ -40,12 +42,25 @@ const resultTags = [
     { field: 'failed_tag_id', label: 'Failed' },
 ] as const;
 
-export default function Form({ campaign, saved, templates, lists, segments, tags, attribute_names, timezone }: Props) {
+export default function Form({
+    campaign,
+    saved,
+    templates,
+    lists,
+    segments,
+    tags,
+    attribute_names,
+    media,
+    timezone,
+}: Props) {
     const { path } = useCompany();
+    const { files, remember } = useMediaFiles(media);
     const { data, setData, post, put, processing, errors, transform } = useForm({
         title: campaign?.title ?? '',
         message_template_id: campaign ? String(campaign.message_template_id) : '',
+        header_media_id: campaign?.header_media_id ?? null,
         body_params: campaign?.body_params ?? [],
+        button_params: campaign?.button_params ?? [],
         contact_list_ids: saved?.contact_list_ids ?? [],
         smart_segment_ids: saved?.smart_segment_ids ?? [],
         included_tag_ids: saved?.included_tag_ids ?? [],
@@ -70,16 +85,10 @@ export default function Form({ campaign, saved, templates, lists, segments, tags
 
         setData((current) => ({
             ...current,
+            ...startingValues(chosen),
             message_template_id: id,
             body_params: Array.from({ length: count }, (_, index) => current.body_params[index] ?? ''),
         }));
-    }
-
-    function setParam(index: number, value: string) {
-        setData(
-            'body_params',
-            data.body_params.map((item, position) => (position === index ? value : item)),
-        );
     }
 
     function toggle(field: keyof Audience, id: number) {
@@ -143,19 +152,24 @@ export default function Form({ campaign, saved, templates, lists, segments, tags
                                         variable ends up empty for someone, their message isn’t sent, so say what to
                                         write instead.
                                     </p>
-                                    {data.body_params.map((value, index) => (
-                                        <VariableInput
-                                            key={index}
-                                            label={`Variable {{${index + 1}}}`}
-                                            error={fieldErrors[`body_params.${index}`]}
-                                            attributes={attribute_names}
-                                            value={value}
-                                            onChange={(changed) => setParam(index, changed)}
-                                        />
-                                    ))}
+                                    <BodyVariables
+                                        attributes={attribute_names}
+                                        values={data}
+                                        errors={fieldErrors}
+                                        onChange={(changes) => setData((current) => ({ ...current, ...changes }))}
+                                    />
                                 </div>
                             )}
-                            {errors.body_params && <p className="text-xs text-rose-600">{errors.body_params}</p>}
+                            {template && (
+                                <HeaderAndButtonValues
+                                    template={template}
+                                    values={data}
+                                    errors={fieldErrors}
+                                    files={files}
+                                    onUpload={remember}
+                                    onChange={(changes) => setData((current) => ({ ...current, ...changes }))}
+                                />
+                            )}
                         </div>
                     </Card>
 
@@ -368,12 +382,11 @@ export default function Form({ campaign, saved, templates, lists, segments, tags
 
                 <div className="lg:sticky lg:top-6 lg:self-start">
                     <Card title="Preview">
-                        <MessagePreview
-                            header={template?.header_text}
-                            body={template ? renderBody(template.body, data.body_params) : ''}
-                            footer={template?.footer}
-                            buttons={template?.buttons}
-                        />
+                        {template ? (
+                            <TemplatePreview template={template} values={data} files={files} />
+                        ) : (
+                            <MessagePreview body="" />
+                        )}
                     </Card>
                 </div>
             </div>

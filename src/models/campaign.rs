@@ -14,6 +14,9 @@ pub struct Campaign {
     pub message_template_id: i64,
     #[default]
     pub body_params: Json<Vec<String>>,
+    pub header_media_id: Option<i64>,
+    #[default]
+    pub button_params: Json<Vec<String>>,
     pub scheduled_at: Option<Timestamp>,
     pub launched_at: Option<Timestamp>,
     /// Why it couldn't start when it was due.
@@ -73,10 +76,12 @@ impl Campaign {
 
     /// Fills the template's `{{n}}` values for one contact, whose `custom_attributes` must be loaded.
     pub fn params_for(&self, contact: &Contact) -> Vec<String> {
-        self.body_params
-            .iter()
-            .map(|value| contact.personalize(value))
-            .collect()
+        contact.personalize_all(&self.body_params)
+    }
+
+    /// Fills the values of the template's buttons in the same way.
+    pub fn button_params_for(&self, contact: &Contact) -> Vec<String> {
+        contact.personalize_all(&self.button_params)
     }
 
     /// How many hours to wait after this many attempts failed, or `None` when there are no retries left.

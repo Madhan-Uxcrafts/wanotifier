@@ -1,7 +1,8 @@
 use app::jobs::{QueueTriggered, SendMessage};
 use app::models::{
-    Company, CompanyStatus, Contact, ContactList, Message, MessageStatus, MessageTemplate, Role, Trigger,
-    TriggerAudience, TriggerMapping, TriggerRequest, TriggerRequestStatus, TriggerVariable, User, WhatsAppAccount,
+    Company, CompanyStatus, Contact, ContactList, MediaFile, MediaKind, Message, MessageStatus, MessageTemplate, Role,
+    Trigger, TriggerAudience, TriggerMapping, TriggerRequest, TriggerRequestStatus, TriggerVariable, User,
+    WhatsAppAccount,
 };
 use laravel::http::client;
 use laravel::model::{create, update};
@@ -518,6 +519,34 @@ async fn a_company_cannot_use_anothers_notifications_or_records(app: Application
             .assert_unprocessable();
     }
     app.assert_database_count("triggers", 1).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_template_with_a_file_is_sent_with_the_file_saved_with_it(app: Application) -> laravel::Result<()> {
+    let _queue = queue::fake();
+    let company = connected_company().await?;
+    let trigger = trigger(&company).await?;
+    let file = MediaFile::factory().recycle(&company).create().await?;
+    let mut template = MessageTemplate::find_or_fail(trigger.message_template_id.unwrap_or_default()).await?;
+    let request = json!({ "recipients": [{ "phone": "919876543210", "variables": ["1"] }] });
+
+    update!(template {
+        header_media_kind: MediaKind::Image
+    })
+    .await?;
+    call(&app, request.clone()).await.assert_unprocessable();
+
+    update!(template {
+        header_media_id: file.id
+    })
+    .await?;
+    call(&app, request).await.assert_status(202);
+    assert_eq!(
+        Message::query().first_or_fail().await?.template_header_media_id,
+        Some(file.id)
+    );
 
     Ok(())
 }

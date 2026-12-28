@@ -2,8 +2,9 @@ use laravel::inertia;
 use laravel::model::update;
 use laravel::prelude::*;
 
+use crate::actions::media::MediaError;
 use crate::http::handlers::message_templates;
-use crate::models::{Company, MessageTemplate, TemplateStatus, WhatsAppAccount};
+use crate::models::{Company, MediaFile, MessageTemplate, TemplateStatus, WhatsAppAccount};
 use crate::services::whatsapp;
 
 pub async fn store(company: Company, mut template: MessageTemplate) -> laravel::Result<Redirect> {
@@ -14,7 +15,7 @@ pub async fn store(company: Company, mut template: MessageTemplate) -> laravel::
     }
 
     let submitted = match WhatsAppAccount::of(company.id).await {
-        Ok(account) => whatsapp::submit_template(&account, &template).await,
+        Ok(account) => submit(&account, &template).await,
         Err(error) => Err(error),
     };
 
@@ -33,4 +34,17 @@ pub async fn store(company: Company, mut template: MessageTemplate) -> laravel::
     }
 
     Ok(redirect!(message_templates::edit, &company, &template))
+}
+
+async fn submit(account: &WhatsAppAccount, template: &MessageTemplate) -> laravel::Result<String> {
+    let sample = match (template.header_media_kind, template.header_media_id) {
+        (None, _) => None,
+        (Some(_), None) => return Err(MediaError::Missing.into()),
+        (Some(_), Some(id)) => {
+            let file = MediaFile::find_or_fail(id).await?;
+            Some(whatsapp::upload_sample(account, &file).await?)
+        }
+    };
+
+    whatsapp::submit_template(account, template, sample.as_deref()).await
 }

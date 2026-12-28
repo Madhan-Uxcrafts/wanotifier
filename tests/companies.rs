@@ -95,7 +95,7 @@ async fn new_records_belong_to_the_signed_in_users_company(app: Application) -> 
         ("tags", json!({ "name": "VIP", "color": "sky" })),
         (
             "auto-replies",
-            json!({ "keyword": "hi", "match_type": "exact", "reply": "Hello" }),
+            json!({ "keywords": ["hi"], "match_type": "exact", "content": { "type": "text", "body": "Hello" } }),
         ),
         (
             "message-templates",
@@ -385,7 +385,8 @@ async fn another_companys_records_cannot_be_opened_or_changed(app: Application) 
     let theirs = Records::create().await?;
     let contact = json!({ "first_name": "Changed", "phone": "919812345678" });
     let template = json!({ "name": "changed", "category": "utility", "language": "en_US", "body": "Changed" });
-    let auto_reply = json!({ "keyword": "changed", "match_type": "exact", "reply": "Changed" });
+    let auto_reply =
+        json!({ "keywords": ["changed"], "match_type": "exact", "content": { "type": "text", "body": "Changed" } });
 
     for (method, uri, input) in [
         (Method::GET, format!("contacts/{}/edit", theirs.contact.id), json!({})),

@@ -6,6 +6,7 @@ use super::contacts::valid_phone;
 use crate::actions::contacts::{ContactDetails, save};
 use crate::actions::inbox::{self, MissingDetail};
 use crate::actions::sending_limits::LimitReached;
+use crate::actions::templates;
 use crate::http::resources::MessageResource;
 use crate::models::{ApiKey, Contact, Conversation, Message, MessageTemplate, WhatsAppAccount};
 
@@ -97,6 +98,10 @@ async fn send_template(company_id: i64, phone: String, input: TemplateInput) -> 
         invalid!("template.variables" => format!("This template needs {} variable values.", template.variable_count()));
     }
 
+    if !templates::needs_only_variables(&template).await? {
+        invalid!("template.name" => "This template needs a header file or button values, which the API can't fill in.");
+    }
+
     let details = ContactDetails {
         phone,
         ..ContactDetails::default()
@@ -106,7 +111,7 @@ async fn send_template(company_id: i64, phone: String, input: TemplateInput) -> 
         invalid!(to => "This contact is unsubscribed.");
     }
 
-    match inbox::send_template(&contact, &template, input.variables, None).await {
+    match Box::pin(inbox::send_template(&contact, &template, input.variables, None)).await {
         Err(error) if error.is::<MissingDetail>() => invalid!("template.variables" => error.to_string()),
         Err(error) if error.is::<LimitReached>() => laravel::abort!(429, "{error}"),
         result => result,

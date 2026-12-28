@@ -1,7 +1,9 @@
 import { router, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
-import { Badge, Button, Card, Field, Input, MessagePreview, Select, Textarea } from '@/components/ui';
+import { MediaUpload, useMediaFiles } from '@/components/media';
+import { TemplatePreview } from '@/components/templates';
+import { Badge, Button, Card, Field, Input, Select, Textarea } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import {
@@ -11,21 +13,33 @@ import {
     type TemplateCategory,
     variableCount,
 } from '@/types';
+import { type MediaFile, type MediaKind, contentLabels } from '@/types/messages';
 
 const buttonKinds: { kind: ButtonKind; label: string; valueLabel?: string }[] = [
     { kind: 'quick_reply', label: 'Quick reply' },
     { kind: 'url', label: 'Visit website', valueLabel: 'Website URL' },
     { kind: 'phone_number', label: 'Call phone number', valueLabel: 'Phone number with country code' },
+    { kind: 'copy_code', label: 'Copy code', valueLabel: 'Example code, such as SAVE10' },
 ];
 
-export default function Form({ template }: { template: MessageTemplate | null }) {
+/** The only file types that Meta reviews as a sample. */
+const samples: Partial<Record<MediaKind, { types: string; hint: string }>> = {
+    image: { types: '.jpg,.jpeg,.png', hint: 'A sample for Meta to review. JPG or PNG, up to 5 MB.' },
+    video: { types: '.mp4', hint: 'A sample for Meta to review. MP4, up to 16 MB.' },
+    document: { types: '.pdf', hint: 'A sample for Meta to review. PDF, up to 100 MB.' },
+};
+
+export default function Form({ template, media }: { template: MessageTemplate | null; media: MediaFile[] }) {
     const { path } = useCompany();
+    const { files, remember } = useMediaFiles(media);
     const editable = !template || template.status === 'draft' || template.status === 'rejected';
     const { data, setData, post, put, processing, errors, isDirty } = useForm({
         name: template?.name ?? '',
         category: template?.category ?? ('marketing' as TemplateCategory),
         language: template?.language ?? 'en_US',
         header_text: template?.header_text ?? '',
+        header_media_kind: template?.header_media_kind ?? null,
+        header_media_id: template?.header_media_id ?? null,
         body: template?.body ?? '',
         footer: template?.footer ?? '',
         buttons: template?.buttons ?? ([] as TemplateButton[]),
@@ -142,13 +156,47 @@ export default function Form({ template }: { template: MessageTemplate | null })
 
                         <Card title="Content">
                             <div className="space-y-5">
-                                <Field label="Header (optional)" error={errors.header_text}>
-                                    <Input
-                                        maxLength={60}
-                                        value={data.header_text}
-                                        onChange={(event) => setData('header_text', event.target.value)}
-                                    />
+                                <Field label="Header (optional)" error={errors.header_media_kind}>
+                                    <Select
+                                        value={data.header_media_kind ?? ''}
+                                        onChange={(event) =>
+                                            setData((current) => ({
+                                                ...current,
+                                                header_text: '',
+                                                header_media_kind: (event.target.value || null) as MediaKind | null,
+                                                header_media_id: null,
+                                            }))
+                                        }
+                                    >
+                                        <option value="">Text or none</option>
+                                        <option value="image">Photo</option>
+                                        <option value="video">Video</option>
+                                        <option value="document">Document</option>
+                                    </Select>
                                 </Field>
+                                {data.header_media_kind && data.header_media_kind !== 'sticker' ? (
+                                    <MediaUpload
+                                        key={data.header_media_kind}
+                                        label={`${contentLabels[data.header_media_kind]} sample`}
+                                        kind={data.header_media_kind}
+                                        {...samples[data.header_media_kind]}
+                                        value={data.header_media_id}
+                                        files={files}
+                                        error={errors.header_media_id}
+                                        onUpload={(file) => {
+                                            remember(file);
+                                            setData('header_media_id', file.id);
+                                        }}
+                                    />
+                                ) : (
+                                    <Field label="Header text (optional)" error={errors.header_text}>
+                                        <Input
+                                            maxLength={60}
+                                            value={data.header_text}
+                                            onChange={(event) => setData('header_text', event.target.value)}
+                                        />
+                                    </Field>
+                                )}
                                 <Field
                                     label="Body"
                                     error={errors.body}
@@ -181,6 +229,10 @@ export default function Form({ template }: { template: MessageTemplate | null })
 
                         <Card title="Buttons (optional)">
                             <div className="space-y-4">
+                                <p className="text-xs text-slate-500">
+                                    Up to 10: any number of quick replies kept together, 2 websites, 1 phone number and
+                                    1 code. End a website address with {'{{1}}'} to change that part in each message.
+                                </p>
                                 {data.buttons.map((button, index) => {
                                     const kind = buttonKinds.find((item) => item.kind === button.kind);
                                     const error =
@@ -189,12 +241,16 @@ export default function Form({ template }: { template: MessageTemplate | null })
                                     return (
                                         <div
                                             key={index}
-                                            className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-[10rem_1fr_1fr_auto]"
+                                            className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-[1fr_auto]"
                                         >
                                             <Select
                                                 value={button.kind}
                                                 onChange={(event) =>
-                                                    updateButton(index, { kind: event.target.value as ButtonKind })
+                                                    updateButton(index, {
+                                                        kind: event.target.value as ButtonKind,
+                                                        value: null,
+                                                        example: null,
+                                                    })
                                                 }
                                             >
                                                 {buttonKinds.map((item) => (
@@ -203,23 +259,6 @@ export default function Form({ template }: { template: MessageTemplate | null })
                                                     </option>
                                                 ))}
                                             </Select>
-                                            <Input
-                                                placeholder="Button text"
-                                                maxLength={25}
-                                                value={button.text}
-                                                onChange={(event) => updateButton(index, { text: event.target.value })}
-                                            />
-                                            {kind?.valueLabel ? (
-                                                <Input
-                                                    placeholder={kind.valueLabel}
-                                                    value={button.value ?? ''}
-                                                    onChange={(event) =>
-                                                        updateButton(index, { value: event.target.value })
-                                                    }
-                                                />
-                                            ) : (
-                                                <span />
-                                            )}
                                             <Button
                                                 type="button"
                                                 variant="secondary"
@@ -232,10 +271,42 @@ export default function Form({ template }: { template: MessageTemplate | null })
                                             >
                                                 Remove
                                             </Button>
-                                            {error && <p className="text-xs text-rose-600 sm:col-span-4">{error}</p>}
+                                            <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+                                                <Input
+                                                    placeholder="Button text"
+                                                    maxLength={40}
+                                                    value={button.text}
+                                                    onChange={(event) =>
+                                                        updateButton(index, { text: event.target.value })
+                                                    }
+                                                />
+                                                {kind?.valueLabel && (
+                                                    <Input
+                                                        placeholder={kind.valueLabel}
+                                                        value={button.value ?? ''}
+                                                        onChange={(event) =>
+                                                            updateButton(index, { value: event.target.value })
+                                                        }
+                                                    />
+                                                )}
+                                            </div>
+                                            {button.kind === 'url' && (button.value ?? '').includes('{{1}}') && (
+                                                <div className="sm:col-span-2">
+                                                    <Input
+                                                        aria-label="Example"
+                                                        placeholder="An example of what replaces {{1}}, such as summer-sale"
+                                                        value={button.example ?? ''}
+                                                        onChange={(event) =>
+                                                            updateButton(index, { example: event.target.value })
+                                                        }
+                                                    />
+                                                </div>
+                                            )}
+                                            {error && <p className="text-xs text-rose-600 sm:col-span-2">{error}</p>}
                                         </div>
                                     );
                                 })}
+                                {errors.buttons && <p className="text-xs text-rose-600">{errors.buttons}</p>}
                                 {data.buttons.length < 10 && (
                                     <Button
                                         type="button"
@@ -243,7 +314,7 @@ export default function Form({ template }: { template: MessageTemplate | null })
                                         onClick={() =>
                                             setData('buttons', [
                                                 ...data.buttons,
-                                                { kind: 'quick_reply', text: '', value: null },
+                                                { kind: 'quick_reply', text: '', value: null, example: null },
                                             ])
                                         }
                                     >
@@ -263,11 +334,9 @@ export default function Form({ template }: { template: MessageTemplate | null })
 
                 <div className="lg:sticky lg:top-6 lg:self-start">
                     <Card title="Preview">
-                        <MessagePreview
-                            header={data.header_text}
-                            body={data.body}
-                            footer={data.footer}
-                            buttons={data.buttons}
+                        <TemplatePreview
+                            template={{ ...data, body: data.body || 'Your message body appears here.' }}
+                            files={files}
                         />
                     </Card>
                 </div>

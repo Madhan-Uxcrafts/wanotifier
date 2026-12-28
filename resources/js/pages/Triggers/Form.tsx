@@ -2,6 +2,7 @@ import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
 import { prettyJson } from '@/components/code';
+import { TemplatePreview } from '@/components/templates';
 import { Button, Card, EmptyState, Field, Input, LinkButton, MessagePreview, Select, Textarea } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
@@ -12,7 +13,6 @@ import {
     type Trigger,
     type TriggerAudience,
     type TriggerMapping,
-    renderBody,
     variableCount,
 } from '@/types';
 
@@ -348,12 +348,14 @@ export default function Form({ trigger, templates, lists, contact_phone, last_re
 
                 <div className="lg:sticky lg:top-6 lg:self-start">
                     <Card title="Preview with your sample">
-                        <MessagePreview
-                            header={template?.header_text}
-                            body={template ? renderBody(template.body, data.variables.map(example)) : ''}
-                            footer={template?.footer}
-                            buttons={template?.buttons}
-                        />
+                        {template ? (
+                            <TemplatePreview
+                                template={template}
+                                values={{ body_params: data.variables.map(example) }}
+                            />
+                        ) : (
+                            <MessagePreview body="" />
+                        )}
                     </Card>
                 </div>
             </form>

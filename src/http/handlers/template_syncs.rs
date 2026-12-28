@@ -14,7 +14,7 @@ pub async fn store(company: Company) -> laravel::Result<Redirect> {
             );
             if summary.skipped > 0 {
                 message.push_str(&format!(
-                    " {} skipped because they use media headers or buttons this app can't fill in yet.",
+                    " {} skipped because they use a header variable, named variables, or buttons this app can't fill in yet.",
                     summary.skipped
                 ));
             }

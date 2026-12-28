@@ -2,9 +2,11 @@ use std::collections::BTreeMap;
 
 use laravel::db::Json;
 use laravel::model::{create, update};
+use laravel::validation::invalid;
 
 use crate::models::{
-    ButtonKind, Company, MessageTemplate, TemplateButton, TemplateCategory, TemplateStatus, WhatsAppAccount,
+    ButtonKind, Company, Contact, MediaFile, MediaKind, MessageTemplate, TemplateButton, TemplateCategory,
+    TemplateStatus, TemplateValues, WhatsAppAccount,
 };
 use crate::services::whatsapp::{self, RemoteTemplate};
 
@@ -46,10 +48,17 @@ pub async fn sync(company: &Company) -> laravel::Result<SyncSummary> {
 
         match local {
             Some(mut template) => {
+                // Meta only gives a link to the sample that soon stops working, so keep the one we have...
+                let header_media_id = template
+                    .header_media_id
+                    .filter(|_| fields.header_media_kind == template.header_media_kind);
+
                 update!(template {
                     category: fields.category,
                     language: &remote.language,
                     header_text: fields.header_text,
+                    header_media_kind: fields.header_media_kind,
+                    header_media_id: header_media_id,
                     body: fields.body,
                     footer: fields.footer,
                     buttons: Json(fields.buttons),
@@ -68,6 +77,7 @@ pub async fn sync(company: &Company) -> laravel::Result<SyncSummary> {
                     category: fields.category,
                     language: &remote.language,
                     header_text: fields.header_text,
+                    header_media_kind: fields.header_media_kind,
                     body: fields.body,
                     footer: fields.footer,
                     buttons: Json(fields.buttons),
@@ -113,10 +123,64 @@ pub async fn missing_from(
         .collect())
 }
 
+/// Checks what a message fills into a template, including that the header's file belongs to the template's company.
+/// Fails with `InvalidInput`, whose errors are named after the fields of `TemplateValues`.
+pub async fn check_values(template: &MessageTemplate, values: &TemplateValues) -> laravel::Result<()> {
+    let mut errors = template.value_errors(values);
+
+    if let Some(kind) = template.header_media_kind
+        && !has_header_file(template, kind, values.header_media_id.or(template.header_media_id)).await?
+    {
+        errors.add(
+            "header_media_id",
+            format!("Choose a file for the header ({}).", kind.label().to_lowercase()),
+        );
+    }
+
+    if errors.is_empty() { Ok(()) } else { Err(errors.into()) }
+}
+
+/// Checks that every `{detail}` in the values is one that some contact of the company may have.
+pub async fn check_details(company_id: i64, values: &TemplateValues) -> laravel::Result<()> {
+    for (field, texts) in [
+        ("body_params", &values.body_params),
+        ("button_params", &values.button_params),
+    ] {
+        for (index, text) in texts.iter().enumerate() {
+            if let Some(detail) = Contact::unknown_detail(company_id, text).await? {
+                invalid!(format!("{field}.{index}") => format!("None of your contacts has a detail called “{detail}”."));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Whether the body's variables are all that a message has to fill in, as the API and triggered messages can't give
+/// a file or values for the buttons.
+pub async fn needs_only_variables(template: &MessageTemplate) -> laravel::Result<bool> {
+    let has_header = match template.header_media_kind {
+        Some(kind) => has_header_file(template, kind, template.header_media_id).await?,
+        None => true,
+    };
+
+    Ok(has_header && template.button_value_count() == 0)
+}
+
+async fn has_header_file(template: &MessageTemplate, kind: MediaKind, id: Option<i64>) -> laravel::Result<bool> {
+    let Some(id) = id else {
+        return Ok(false);
+    };
+    let file = MediaFile::first_where(MediaFile::company_id.eq(template.company_id) & MediaFile::id.eq(id)).await?;
+
+    Ok(file.is_some_and(|file| file.kind == kind))
+}
+
 struct Fields {
     category: TemplateCategory,
     status: TemplateStatus,
     header_text: Option<String>,
+    header_media_kind: Option<MediaKind>,
     body: String,
     footer: Option<String>,
     buttons: Vec<TemplateButton>,
@@ -124,7 +188,8 @@ struct Fields {
 }
 
 impl Fields {
-    /// Returns `None` for templates this app can't send yet: media headers, header variables, or buttons that need values.
+    /// Returns `None` for templates this app can't send yet: header or named variables, and
+    /// buttons for catalogs, forms or one-time passwords.
     fn from_remote(remote: &RemoteTemplate) -> Option<Fields> {
         let category = match remote.category.as_str() {
             "MARKETING" => TemplateCategory::Marketing,
@@ -150,6 +215,7 @@ impl Fields {
             category,
             status,
             header_text: None,
+            header_media_kind: None,
             body: String::new(),
             footer: None,
             buttons: Vec::new(),
@@ -158,32 +224,33 @@ impl Fields {
 
         for component in &remote.components {
             match component.kind.as_str() {
-                "HEADER" => {
-                    let text = component
-                        .text
-                        .clone()
-                        .filter(|_| component.format.as_deref() == Some("TEXT"))?;
-                    if text.contains("{{") {
-                        return None;
-                    }
-                    fields.header_text = Some(text);
-                }
+                "HEADER" => match component.format.as_deref()? {
+                    "TEXT" => fields.header_text = Some(component.text.clone().filter(|text| !text.contains("{{"))?),
+                    "IMAGE" => fields.header_media_kind = Some(MediaKind::Image),
+                    "VIDEO" => fields.header_media_kind = Some(MediaKind::Video),
+                    "DOCUMENT" => fields.header_media_kind = Some(MediaKind::Document),
+                    _ => return None,
+                },
                 "BODY" => fields.body = component.text.clone().unwrap_or_default(),
                 "FOOTER" => fields.footer = component.text.clone(),
                 "BUTTONS" => {
                     for button in &component.buttons {
                         let (kind, value) = match button.kind.as_str() {
                             "QUICK_REPLY" => (ButtonKind::QuickReply, None),
-                            "URL" if !button.url.as_deref().unwrap_or_default().contains("{{") => {
-                                (ButtonKind::Url, button.url.clone())
-                            }
+                            "URL" => (ButtonKind::Url, button.url.clone()),
+                            "COPY_CODE" => (ButtonKind::CopyCode, button.example().map(str::to_owned)),
                             "PHONE_NUMBER" => (ButtonKind::PhoneNumber, button.phone_number.clone()),
                             _ => return None,
                         };
 
                         fields.buttons.push(TemplateButton {
                             kind,
-                            text: button.text.clone(),
+                            text: if button.text.is_empty() {
+                                "Copy code".to_owned()
+                            } else {
+                                button.text.clone()
+                            },
+                            example: button.example().filter(|_| kind == ButtonKind::Url).map(str::to_owned),
                             value,
                         });
                     }
@@ -192,6 +259,12 @@ impl Fields {
             }
         }
 
-        (!fields.body.is_empty()).then_some(fields)
+        let has_named_variables = fields
+            .body
+            .split("{{")
+            .skip(1)
+            .any(|rest| !rest.starts_with(|character: char| character.is_ascii_digit()));
+
+        (!fields.body.is_empty() && !has_named_variables).then_some(fields)
     }
 }

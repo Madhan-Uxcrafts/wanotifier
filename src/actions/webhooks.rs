@@ -2,10 +2,13 @@ use laravel::db;
 use laravel::model::{FoundOrCreated, create, update};
 use serde::Deserialize;
 
-use crate::actions::{campaign_results, inbox, outgoing_webhooks};
+use crate::actions::inbox::MissingDetail;
+use crate::actions::sending_limits::LimitReached;
+use crate::actions::{campaign_results, inbox, outgoing_webhooks, templates};
+use crate::jobs::DownloadMedia;
 use crate::models::{
-    AutoReply, Company, Contact, Conversation, Direction, Message, MessageStatus, MessageTemplate, TemplateStatus,
-    WhatsAppAccount,
+    AutoReply, AutoReplyRun, Company, Contact, ContactCard, Conversation, Direction, MediaKind, Message, MessageStatus,
+    MessageTemplate, ReceivedContent, TemplateStatus, TemplateValues, WhatsAppAccount,
 };
 
 /// The envelope Meta posts to the webhook for every WhatsApp Business Account event.
@@ -70,6 +73,138 @@ pub struct Incoming {
     pub kind: String,
     pub text: Option<Text>,
     pub button: Option<Text>,
+    pub interactive: Option<Interactive>,
+    pub image: Option<IncomingMedia>,
+    pub video: Option<IncomingMedia>,
+    pub audio: Option<IncomingMedia>,
+    pub document: Option<IncomingMedia>,
+    pub sticker: Option<IncomingMedia>,
+    pub location: Option<IncomingLocation>,
+    #[serde(default)]
+    pub contacts: Vec<IncomingContact>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Interactive {
+    pub button_reply: Option<Choice>,
+    pub list_reply: Option<Choice>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Choice {
+    pub id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct IncomingMedia {
+    pub id: String,
+    #[serde(default)]
+    pub mime_type: String,
+    pub caption: Option<String>,
+    pub filename: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct IncomingLocation {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub name: Option<String>,
+    pub address: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct IncomingContact {
+    #[serde(default)]
+    pub name: IncomingContactName,
+    pub org: Option<IncomingOrganization>,
+    #[serde(default)]
+    pub phones: Vec<IncomingPhone>,
+    #[serde(default)]
+    pub emails: Vec<IncomingEmail>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct IncomingContactName {
+    pub formatted_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct IncomingOrganization {
+    pub company: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct IncomingPhone {
+    pub phone: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct IncomingEmail {
+    pub email: Option<String>,
+}
+
+impl Incoming {
+    /// What they sent besides plain text, if it's something the inbox can show.
+    fn received(&self) -> Option<ReceivedContent> {
+        let media = [
+            (MediaKind::Image, &self.image),
+            (MediaKind::Video, &self.video),
+            (MediaKind::Audio, &self.audio),
+            (MediaKind::Document, &self.document),
+            (MediaKind::Sticker, &self.sticker),
+        ];
+        if let Some((kind, media)) = media
+            .into_iter()
+            .find_map(|(kind, media)| Some((kind, media.as_ref()?)))
+        {
+            return Some(ReceivedContent::Media {
+                kind,
+                wa_media_id: media.id.clone(),
+                mime_type: media.mime_type.clone(),
+                name: media.filename.clone(),
+                caption: media.caption.clone(),
+                media_id: None,
+                failed: false,
+            });
+        }
+
+        if let Some(interactive) = &self.interactive {
+            let choice = interactive.button_reply.as_ref().or(interactive.list_reply.as_ref())?;
+
+            return Some(ReceivedContent::Choice {
+                id: choice.id.clone(),
+                title: choice.title.clone(),
+            });
+        }
+
+        if let Some(location) = &self.location {
+            return Some(ReceivedContent::Location {
+                latitude: location.latitude,
+                longitude: location.longitude,
+                name: location.name.clone(),
+                address: location.address.clone(),
+            });
+        }
+
+        (!self.contacts.is_empty()).then(|| ReceivedContent::Contacts {
+            contacts: self.contacts.iter().map(IncomingContact::card).collect(),
+        })
+    }
+}
+
+impl IncomingContact {
+    fn card(&self) -> ContactCard {
+        let phones: Vec<String> = self.phones.iter().filter_map(|phone| phone.phone.clone()).collect();
+        let name = self.name.formatted_name.clone().or_else(|| phones.first().cloned());
+
+        ContactCard {
+            name: name.unwrap_or_else(|| "Unnamed".to_owned()),
+            organization: self.org.as_ref().and_then(|org| org.company.clone()),
+            phones,
+            emails: self.emails.iter().filter_map(|email| email.email.clone()).collect(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -197,17 +332,27 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
     }
     let mut contact = contact.into_model();
 
-    let body = incoming
-        .text
-        .as_ref()
-        .or(incoming.button.as_ref())
-        .map_or_else(|| format!("[{}]", incoming.kind), |text| text.body.clone());
+    let received = incoming.received();
+    let text = incoming.text.as_ref().or(incoming.button.as_ref());
+    let body = match (text, &received) {
+        (Some(text), _) => text.body.clone(),
+        (None, Some(received)) => received.summary(),
+        (None, None) => format!("[{}]", incoming.kind),
+    };
+    // Only what they wrote or chose can be a command or a keyword, never our own description of a file...
+    let words = match (text, &received) {
+        (Some(text), _) => Some(text.body.clone()),
+        (None, received) => received
+            .as_ref()
+            .and_then(|received| received.words().map(str::to_owned)),
+    };
 
-    create!(Message {
+    let message = create!(Message {
         company_id: company_id,
         contact: &contact,
         direction: Direction::Inbound,
         body: &body,
+        received: received,
         status: MessageStatus::Received,
         wa_message_id: &incoming.id,
     })
@@ -215,7 +360,14 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
 
     Conversation::record_inbound(&contact).await?;
 
-    let command = body.trim().to_uppercase();
+    if matches!(message.received, Some(ReceivedContent::Media { .. })) {
+        DownloadMedia { message }.dispatch().await?;
+    }
+
+    let Some(words) = words else {
+        return Ok(());
+    };
+    let command = words.trim().to_uppercase();
     if OPT_OUT_WORDS.contains(&command.as_str()) {
         set_subscribed(&mut contact, false).await?;
         return Ok(());
@@ -236,8 +388,8 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
         .get()
         .await?;
 
-    if let Some(auto_reply) = auto_replies.iter().find(|auto_reply| auto_reply.matches(&body)) {
-        inbox::send_text(&contact, &auto_reply.reply, None).await?;
+    if let Some(auto_reply) = auto_replies.iter().find(|auto_reply| auto_reply.matches(&words)) {
+        run_auto_reply(auto_reply, &contact).await?;
     }
 
     Ok(())
@@ -250,6 +402,53 @@ async fn set_subscribed(contact: &mut Contact, subscribed: bool) -> laravel::Res
     .await?;
 
     Ok(())
+}
+
+/// Answers the contact and logs it. An answer that can't be sent, such as a deleted template, is logged as well.
+async fn run_auto_reply(auto_reply: &AutoReply, contact: &Contact) -> laravel::Result<()> {
+    let (message_id, error) = match answer(auto_reply, contact).await? {
+        Ok(message) => (Some(message.id), None),
+        Err(reason) => (None, Some(reason)),
+    };
+
+    create!(AutoReplyRun {
+        company_id: auto_reply.company_id,
+        auto_reply: auto_reply,
+        contact: contact,
+        message_id: message_id,
+        error: error,
+    })
+    .await?;
+
+    Ok(())
+}
+
+async fn answer(auto_reply: &AutoReply, contact: &Contact) -> laravel::Result<Result<Message, String>> {
+    if let Some(content) = &auto_reply.content {
+        return Ok(Ok(inbox::send_content(contact, content.clone(), None).await?));
+    }
+
+    let template = match auto_reply.message_template_id {
+        Some(id) => MessageTemplate::find(id).await?,
+        None => None,
+    };
+    let Some(template) = template else {
+        return Ok(Err("The template of this auto-reply was deleted.".to_owned()));
+    };
+    if template.status != TemplateStatus::Approved {
+        return Ok(Err("The template of this auto-reply isn't approved by Meta.".to_owned()));
+    }
+
+    let values: TemplateValues = auto_reply.template_values.clone().unwrap_or_default();
+    if templates::check_values(&template, &values).await.is_err() {
+        return Ok(Err("The template has changed and needs other values.".to_owned()));
+    }
+
+    match Box::pin(inbox::send_template(contact, &template, values, None)).await {
+        Ok(message) => Ok(Ok(message)),
+        Err(error) if error.is::<LimitReached>() || error.is::<MissingDetail>() => Ok(Err(error.to_string())),
+        Err(error) => Err(error),
+    }
 }
 
 async fn record_template_status(company_id: i64, value: TemplateStatusValue) -> laravel::Result<()> {

@@ -1,9 +1,10 @@
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
-use laravel::validation::invalid;
+use laravel::validation::{InvalidInput, invalid};
 
-use crate::models::{Company, MessageTemplate, TemplateButton, TemplateCategory, TemplateStatus};
+use crate::http::handlers::conversations::media_in;
+use crate::models::{Company, MediaFile, MediaKind, MessageTemplate, TemplateButton, TemplateCategory, TemplateStatus};
 
 #[laravel::input(fills = MessageTemplate)]
 #[validate(authenticated)]
@@ -16,6 +17,8 @@ pub struct TemplateForm {
     language: String,
     #[validate(max_length(60))]
     header_text: Option<String>,
+    header_media_kind: Option<MediaKind>,
+    header_media_id: Option<i64>,
     #[validate(required, max_length(1024))]
     body: String,
     #[validate(max_length(60))]
@@ -36,11 +39,15 @@ pub async fn index(company: Company) -> laravel::Result<Page> {
 }
 
 pub async fn create() -> Page {
-    inertia::render("Templates/Form", props! { template => None::<MessageTemplate> })
+    inertia::render(
+        "Templates/Form",
+        props! { template => None::<MessageTemplate>, media => Vec::<MediaFile>::new() },
+    )
 }
 
 pub async fn store(company: Company, Valid(input): Valid<TemplateForm>) -> laravel::Result<Redirect> {
     ensure_unique_name(&company, &input.name, None).await?;
+    check_parts(&company, &input).await?;
 
     let template = create!(MessageTemplate {
         company: &company,
@@ -56,8 +63,10 @@ pub async fn store(company: Company, Valid(input): Valid<TemplateForm>) -> larav
     Ok(redirect!(edit, &company, &template))
 }
 
-pub async fn edit(template: MessageTemplate) -> Page {
-    inertia::render("Templates/Form", props! { template })
+pub async fn edit(company: Company, template: MessageTemplate) -> laravel::Result<Page> {
+    let media = media_in(company.id, template.header_media_id.into_iter().collect()).await?;
+
+    Ok(inertia::render("Templates/Form", props! { template, media }))
 }
 
 pub async fn update(
@@ -70,6 +79,7 @@ pub async fn update(
     }
 
     ensure_unique_name(&company, &input.name, Some(template.id)).await?;
+    check_parts(&company, &input).await?;
 
     update!(template {
         status: TemplateStatus::Draft,
@@ -93,6 +103,42 @@ pub async fn destroy(company: Company, template: MessageTemplate) -> laravel::Re
 
 pub fn is_editable(template: &MessageTemplate) -> bool {
     matches!(template.status, TemplateStatus::Draft | TemplateStatus::Rejected)
+}
+
+/// Checks the header's sample file and the buttons.
+async fn check_parts(company: &Company, input: &TemplateForm) -> laravel::Result<()> {
+    let mut errors: InvalidInput = MessageTemplate::button_errors(input.category, &input.buttons);
+
+    match (input.header_media_kind, input.header_media_id) {
+        (None, None) => {}
+        (None, Some(_)) => {
+            errors.add("header_media_id", "Choose a file header to use this file.");
+        }
+        (Some(_), _) if input.header_text.as_deref().is_some_and(|text| !text.is_empty()) => {
+            errors.add("header_text", "A header is either text or a file.");
+        }
+        (Some(MediaKind::Audio | MediaKind::Sticker), _) => {
+            errors.add("header_media_kind", "A header can be an image, a video or a document.");
+        }
+        (Some(kind), id) => {
+            let files = media_in(company.id, id.into_iter().collect()).await?;
+            let is_sample = |file: &MediaFile| {
+                file.kind == kind
+                    && matches!(
+                        file.mime_type.as_str(),
+                        "image/jpeg" | "image/png" | "video/mp4" | "application/pdf"
+                    )
+            };
+            if !files.iter().any(is_sample) {
+                errors.add(
+                    "header_media_id",
+                    "Upload a sample that Meta can review: a JPG, PNG, MP4 or PDF file, matching the header's type.",
+                );
+            }
+        }
+    }
+
+    if errors.is_empty() { Ok(()) } else { Err(errors.into()) }
 }
 
 async fn ensure_unique_name(company: &Company, name: &str, ignore: Option<i64>) -> laravel::Result<()> {

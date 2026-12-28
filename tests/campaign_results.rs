@@ -5,7 +5,7 @@ use app::jobs::{QueueBroadcast, SendMessage};
 use app::mail::BroadcastSummary;
 use app::models::{
     Campaign, Company, CompanyStatus, Contact, Direction, Message, MessageStatus, Role, Tag, TemplateSend, User,
-    WhatsAppAccount,
+    Webhook, WebhookDelivery, WebhookEvent, WhatsAppAccount,
 };
 use laravel::http::client;
 use laravel::model::{create, update};
@@ -442,4 +442,33 @@ async fn report(message: &Message, mut status: serde_json::Value) -> laravel::Re
     }))?;
 
     webhooks::record(&account, notification).await
+}
+
+#[laravel::test]
+async fn webhooks_hear_once_about_each_result_and_the_contact_it_changes(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake();
+    let Sent {
+        company,
+        contact,
+        mut campaign,
+        message,
+    } = Sent::create(vec![]).await?;
+    let tag = Tag::factory().recycle(&company).create().await?;
+    update!(campaign {
+        delivered_tag_id: tag.id,
+        unsubscribe_unreachable: true,
+    })
+    .await?;
+    Webhook::factory().recycle(&company).create().await?;
+
+    report(&message, json!({ "status": "delivered" })).await?;
+    fail(&message, UNDELIVERABLE).await?;
+
+    let deliveries = WebhookDelivery::query().order_by(WebhookDelivery::id).get().await?;
+    let count = |event| deliveries.iter().filter(|delivery| delivery.event == event).count();
+    assert_eq!(count(WebhookEvent::MessageStatus), 2);
+    assert_eq!(count(WebhookEvent::ContactUpdated), 2);
+    assert!(!Contact::find_or_fail(contact.id).await?.subscribed);
+
+    Ok(())
 }

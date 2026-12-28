@@ -22,6 +22,8 @@ pub struct WhatsAppAccountForm {
     phone_number_id: String,
     #[validate(required, max_length(50), regex(r"\A[0-9]+\z"))]
     business_account_id: String,
+    #[validate(max_length(50), regex(r"\A[0-9]+\z"))]
+    app_id: Option<String>,
     #[validate(max_length(1024))]
     access_token: Option<String>,
     #[validate(max_length(255))]
@@ -73,6 +75,7 @@ pub async fn update(company: Company, Valid(input): Valid<WhatsAppAccountForm>) 
                 update!(account {
                     phone_number_id: input.phone_number_id,
                     business_account_id: input.business_account_id,
+                    app_id: input.app_id,
                     access_token: access_token,
                     app_secret: app_secret,
                 })
@@ -83,6 +86,7 @@ pub async fn update(company: Company, Valid(input): Valid<WhatsAppAccountForm>) 
                     company: &company,
                     phone_number_id: input.phone_number_id,
                     business_account_id: input.business_account_id,
+                    app_id: input.app_id,
                     access_token: access_token,
                     app_secret: app_secret,
                     verify_token: str::random(40),

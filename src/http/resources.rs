@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::{Contact, Direction, Message, MessageStatus};
+use crate::models::{Contact, Direction, MediaKind, Message, MessageContent, MessageStatus, ReceivedContent};
 
 /// A contact as the API and webhooks show it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -135,11 +135,7 @@ impl From<&Message> for MessageResource {
             id: message.id,
             contact_id: message.contact_id,
             direction: message.direction,
-            r#type: if message.message_template_id.is_some() {
-                "template"
-            } else {
-                "text"
-            },
+            r#type: message_type(message),
             text: message.body.clone(),
             status: message.status,
             error: message.error.clone(),
@@ -147,5 +143,38 @@ impl From<&Message> for MessageResource {
             created_at: message.created_at,
             updated_at: message.updated_at,
         }
+    }
+}
+
+fn message_type(message: &Message) -> &'static str {
+    if message.message_template_id.is_some() {
+        return "template";
+    }
+
+    match (&message.content, &message.received) {
+        (Some(content), _) => match content {
+            MessageContent::Text { .. } => "text",
+            MessageContent::Image { .. } => "image",
+            MessageContent::Video { .. } => "video",
+            MessageContent::Audio { .. } => "audio",
+            MessageContent::Document { .. } => "document",
+            MessageContent::Buttons { .. } => "buttons",
+            MessageContent::List { .. } => "list",
+            MessageContent::UrlButton { .. } => "url_button",
+            MessageContent::LocationRequest { .. } => "location_request",
+        },
+        (None, Some(received)) => match received {
+            ReceivedContent::Media { kind, .. } => match kind {
+                MediaKind::Image => "image",
+                MediaKind::Video => "video",
+                MediaKind::Audio => "audio",
+                MediaKind::Document => "document",
+                MediaKind::Sticker => "sticker",
+            },
+            ReceivedContent::Location { .. } => "location",
+            ReceivedContent::Contacts { .. } => "contacts",
+            ReceivedContent::Choice { .. } => "choice",
+        },
+        (None, None) => "text",
     }
 }

@@ -176,7 +176,9 @@ async fn sendable_template(campaign: &Campaign) -> laravel::Result<MessageTempla
     if template.status != TemplateStatus::Approved {
         return Err(CannotLaunch::TemplateNotApproved.into());
     }
-    if template.variable_count() != campaign.body_params.len() {
+    if template.variable_count() != campaign.body_params.len()
+        || template.button_value_count() != campaign.button_params.len()
+    {
         return Err(CannotLaunch::WrongValues.into());
     }
 
@@ -200,6 +202,8 @@ async fn save_messages(campaign: &Campaign, template: &MessageTemplate, contact_
             message_template: template,
             body: template.render(&params),
             template_params: Json(params),
+            template_header_media_id: campaign.header_media_id.or(template.header_media_id),
+            template_button_params: Json(campaign.button_params_for(contact)),
             direction: Direction::Outbound,
             status: MessageStatus::Queued,
         })
