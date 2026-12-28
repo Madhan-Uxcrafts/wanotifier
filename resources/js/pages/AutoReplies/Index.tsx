@@ -27,8 +27,8 @@ export default function Index({ auto_replies, contact_counts }: Props) {
             <Card>
                 <p className="mb-4 text-sm text-slate-500">
                     When an incoming message matches any of the keywords, the reply is sent straight away. The first
-                    match wins, in the order shown. STOP and UNSUBSCRIBE are handled separately and never get an
-                    auto-reply.
+                    match wins, in the order shown. The words that unsubscribe people, set under Automations, never get
+                    an auto-reply.
                 </p>
                 {auto_replies.length === 0 ? (
                     <EmptyState title="No auto-replies yet">

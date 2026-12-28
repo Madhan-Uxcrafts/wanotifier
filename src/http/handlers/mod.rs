@@ -3,6 +3,8 @@ pub mod api;
 pub mod api_docs;
 pub mod api_keys;
 pub mod auto_replies;
+pub mod automation_activations;
+pub mod automations;
 pub mod campaign_audiences;
 pub mod campaign_exports;
 pub mod campaign_launches;

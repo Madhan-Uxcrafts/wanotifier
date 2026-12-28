@@ -6,8 +6,8 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{
-    ApiKey, AutoReply, Campaign, Contact, ContactImport, ContactList, Conversation, Invitation, MediaFile, Message,
-    MessageTemplate, QuickReply, SmartSegment, Tag, Trigger, User, Webhook, WhatsAppAccount,
+    ApiKey, AutoReply, Automation, Campaign, Contact, ContactImport, ContactList, Conversation, Invitation, MediaFile,
+    Message, MessageTemplate, QuickReply, SmartSegment, Tag, Trigger, User, Webhook, WhatsAppAccount,
 };
 
 /// First URL segments the app uses itself, so no company may take them as its slug.
@@ -100,6 +100,8 @@ pub struct Company {
     pub conversations: HasMany<Conversation>,
     #[has_many]
     pub auto_replies: HasMany<AutoReply>,
+    #[has_many]
+    pub automations: HasMany<Automation>,
     #[has_many]
     pub api_keys: HasMany<ApiKey>,
     #[has_many]

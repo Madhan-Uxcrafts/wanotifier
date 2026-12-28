@@ -1,3 +1,4 @@
+pub mod automations;
 pub mod campaign_results;
 pub mod campaign_retries;
 pub mod campaign_summaries;

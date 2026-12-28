@@ -2,6 +2,7 @@ use laravel::db;
 use laravel::model::{FoundOrCreated, create, update};
 use serde::Deserialize;
 
+use crate::actions::automations::{self, Command};
 use crate::actions::inbox::MissingDetail;
 use crate::actions::sending_limits::LimitReached;
 use crate::actions::{campaign_results, inbox, outgoing_webhooks, templates};
@@ -235,9 +236,6 @@ pub struct TemplateStatusValue {
     pub reason: Option<String>,
 }
 
-const OPT_OUT_WORDS: [&str; 3] = ["STOP", "UNSUBSCRIBE", "STOP ALL"];
-const OPT_IN_WORD: &str = "START";
-
 /// Records what Meta reported about one company's account.
 ///
 /// Each company signs with its own app secret, so a valid signature doesn't prove the payload is about its own number.
@@ -252,12 +250,13 @@ pub async fn record(account: &WhatsAppAccount, notification: Notification) -> la
     for change in changes {
         match change {
             Change::Messages(value) if value.metadata.phone_number_id == account.phone_number_id => {
+                // Boxed, because together these are too large for the stack of a debug build...
                 for status in &value.statuses {
-                    record_status(account.company_id, status).await?;
+                    Box::pin(record_status(account.company_id, status)).await?;
                 }
 
                 for incoming in &value.messages {
-                    record_incoming(account.company_id, incoming, &value.contacts).await?;
+                    Box::pin(record_incoming(account.company_id, incoming, &value.contacts)).await?;
                 }
             }
             Change::MessageTemplateStatusUpdate(value) => record_template_status(account.company_id, value).await?,
@@ -361,51 +360,46 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
     Conversation::record_inbound(&contact).await?;
 
     if matches!(message.received, Some(ReceivedContent::Media { .. })) {
-        DownloadMedia { message }.dispatch().await?;
+        DownloadMedia {
+            message: message.clone(),
+        }
+        .dispatch()
+        .await?;
     }
 
-    let Some(words) = words else {
-        return Ok(());
+    let mut answered = match automations::follow_command(&mut contact, &message, words.as_deref()).await? {
+        Command::OptOut => return Ok(()),
+        Command::OptIn { confirmed } => confirmed,
+        Command::None => false,
     };
-    let command = words.trim().to_uppercase();
-    if OPT_OUT_WORDS.contains(&command.as_str()) {
-        set_subscribed(&mut contact, false).await?;
-        return Ok(());
-    }
-
-    if command == OPT_IN_WORD {
-        set_subscribed(&mut contact, true).await?;
-    }
 
     if Company::find_or_fail(company_id).await?.is_suspended() {
         return Ok(());
     }
 
-    let auto_replies = AutoReply::query()
-        .filter(AutoReply::company_id.eq(company_id))
-        .filter(AutoReply::is_active())
-        .order_by(AutoReply::id)
-        .get()
-        .await?;
+    if let Some(words) = &words {
+        let auto_replies = AutoReply::query()
+            .filter(AutoReply::company_id.eq(company_id))
+            .filter(AutoReply::is_active())
+            .order_by(AutoReply::id)
+            .get()
+            .await?;
 
-    if let Some(auto_reply) = auto_replies.iter().find(|auto_reply| auto_reply.matches(&words)) {
-        run_auto_reply(auto_reply, &contact).await?;
+        if let Some(auto_reply) = auto_replies.iter().find(|auto_reply| auto_reply.matches(words)) {
+            answered |= run_auto_reply(auto_reply, &contact).await?;
+        }
+    }
+
+    if !answered {
+        automations::answer(&contact, &message).await?;
     }
 
     Ok(())
 }
 
-async fn set_subscribed(contact: &mut Contact, subscribed: bool) -> laravel::Result<()> {
-    outgoing_webhooks::contact_changes(contact.company_id, &[contact.id], async {
-        update!(contact { subscribed }).await
-    })
-    .await?;
-
-    Ok(())
-}
-
 /// Answers the contact and logs it. An answer that can't be sent, such as a deleted template, is logged as well.
-async fn run_auto_reply(auto_reply: &AutoReply, contact: &Contact) -> laravel::Result<()> {
+/// Returns whether it answered.
+async fn run_auto_reply(auto_reply: &AutoReply, contact: &Contact) -> laravel::Result<bool> {
     let (message_id, error) = match answer(auto_reply, contact).await? {
         Ok(message) => (Some(message.id), None),
         Err(reason) => (None, Some(reason)),
@@ -420,7 +414,7 @@ async fn run_auto_reply(auto_reply: &AutoReply, contact: &Contact) -> laravel::R
     })
     .await?;
 
-    Ok(())
+    Ok(message_id.is_some())
 }
 
 async fn answer(auto_reply: &AutoReply, contact: &Contact) -> laravel::Result<Result<Message, String>> {

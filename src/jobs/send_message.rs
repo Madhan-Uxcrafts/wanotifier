@@ -3,6 +3,7 @@ use laravel::model::update;
 use laravel::prelude::*;
 use laravel::queue::{Attempt, Queueable, job};
 
+use crate::actions::automations;
 use crate::actions::campaign_results::{is_temporary, record_failure, record_progress};
 use crate::actions::media;
 use crate::models::{
@@ -12,7 +13,7 @@ use crate::services::whatsapp::{self, WhatsAppError};
 
 const TRIES: u32 = 3;
 
-/// Delivers one outbound message (a broadcast, an inbox reply, or an auto-reply) through the WhatsApp Cloud API.
+/// Delivers one outbound message (a broadcast, an inbox reply, or an automatic answer) through the WhatsApp Cloud API.
 #[derive(Queueable)]
 pub struct SendMessage {
     pub message: Message,
@@ -91,6 +92,10 @@ async fn reason_to_skip(message: &Message, contact: &Contact) -> laravel::Result
 
     if message.trigger_request_id.is_some() && !contact.subscribed {
         return Ok(Some("This contact opted out before the message reached them."));
+    }
+
+    if let Some(reason) = automations::reason_to_skip(message, contact).await? {
+        return Ok(Some(reason));
     }
 
     let company = Company::find_or_fail(message.company_id).await?;
