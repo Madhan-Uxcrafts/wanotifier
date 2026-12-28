@@ -741,11 +741,21 @@ async fn the_team_can_take_over_and_let_the_bot_go_on(app: Application) -> larav
     let conversation = chat.conversation().await?;
     let path = format!("/{}/conversations/{}", chat.company.slug, conversation.id);
 
+    app.get(&path)
+        .acting_as(&agent)
+        .await
+        .assert_inertia()
+        .equals("answering_bot", json!("Name"));
     app.post(format!("{path}/replies"))
         .acting_as(&agent)
         .json(json!({ "body": "Hello, a person here." }))
         .await
         .assert_redirect_to(&path);
+    app.get(&path)
+        .acting_as(&agent)
+        .await
+        .assert_inertia()
+        .equals("answering_bot", json!(null));
     assert_eq!(chat.session().await?.status, SessionStatus::Paused);
     chat.say("Oh, hello").await?;
     assert_eq!(chat.sent().await?.len(), 2);

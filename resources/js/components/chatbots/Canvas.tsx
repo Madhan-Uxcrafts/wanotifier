@@ -11,9 +11,10 @@ import {
     type NodeProps,
     Position,
     ReactFlow,
+    type ReactFlowInstance,
     useUpdateNodeInternals,
 } from '@xyflow/react';
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 import {
     type Flow,
@@ -31,6 +32,9 @@ import {
 
 /** The ID of the node that stands for what starts the bot. Steps can't have it, as their keys are lowercase. */
 export const START = 'START';
+
+/** How wide a step is, as `w-56` says. */
+const WIDTH = 224;
 
 type StepNode = Node<{ step: Step; name: string; issues: string[]; current: boolean }, 'step'>;
 type StartNode = Node<{ trigger: FlowTrigger; issues: string[] }, 'start'>;
@@ -57,6 +61,27 @@ export function Canvas({
 }) {
     const [nodes, setNodes] = useState<AnyNode[]>([]);
     const [edges, setEdges] = useState<Edge[]>([]);
+    const canvas = useRef<HTMLDivElement>(null);
+    const view = useRef<ReactFlowInstance<AnyNode> | null>(null);
+
+    // A step that was just added, or chosen from the list of problems, may be out of sight...
+    useEffect(() => {
+        const position =
+            selected === START ? flow.trigger_position : flow.steps.find((step) => step.key === selected)?.position;
+        const area = canvas.current?.getBoundingClientRect();
+        if (!position || !area || !view.current) {
+            return;
+        }
+        const from = view.current.flowToScreenPosition(position);
+        const to = view.current.flowToScreenPosition({ x: position.x + WIDTH, y: position.y + 100 });
+        if (from.x < area.left || from.y < area.top || to.x > area.right || to.y > area.bottom) {
+            void view.current.setCenter(position.x + WIDTH / 2, position.y + 80, {
+                zoom: view.current.getZoom(),
+                duration: 200,
+            });
+        }
+        // Only choosing a step moves the view, never dragging one...
+    }, [selected]);
 
     // React Flow measures its nodes and keeps that in them, so they are updated instead of made anew...
     useEffect(() => {
@@ -161,28 +186,34 @@ export function Canvas({
     }
 
     return (
-        <ReactFlow<AnyNode>
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            onNodesChange={changeNodes}
-            onEdgesChange={(changes: EdgeChangeset) => setEdges((known) => changes.applyTo(known))}
-            onConnect={join}
-            onDelete={remove}
-            onPaneClick={() => onSelect(null)}
-            deleteKeyCode={['Delete', 'Backspace']}
-            multiSelectionKeyCode={null}
-            selectionKeyCode={null}
-            connectionRadius={40}
-            minZoom={0.2}
-            maxZoom={1.5}
-            fitView
-            fitViewOptions={{ maxZoom: 1, padding: 0.15 }}
-            aria-label="Steps of the chatbot"
-        >
-            <Background />
-            <Controls showInteractive={false} />
-        </ReactFlow>
+        <div ref={canvas} className="size-full">
+            <ReactFlow<AnyNode>
+                onInit={(instance) => {
+                    view.current = instance;
+                }}
+                nodes={nodes}
+                edges={edges}
+                nodeTypes={nodeTypes}
+                onNodesChange={changeNodes}
+                onEdgesChange={(changes: EdgeChangeset) => setEdges((known) => changes.applyTo(known))}
+                onConnect={join}
+                onDelete={remove}
+                onPaneClick={() => onSelect(null)}
+                deleteKeyCode={['Delete', 'Backspace']}
+                multiSelectionKeyCode={null}
+                selectionKeyCode={null}
+                forceColorMode="light"
+                connectionRadius={40}
+                minZoom={0.2}
+                maxZoom={1.5}
+                fitView
+                fitViewOptions={{ maxZoom: 1, padding: 0.15 }}
+                aria-label="Steps of the chatbot"
+            >
+                <Background />
+                <Controls showInteractive={false} />
+            </ReactFlow>
+        </div>
     );
 }
 
@@ -242,10 +273,8 @@ function StartBox({ data, selected }: NodeProps<StartNode>) {
 
 function Way({ name, label, connected }: { name: string; label: string; connected: boolean }) {
     return (
-        <li
-            className={`relative truncate py-1 pr-4 pl-3 text-right text-xs ${connected ? 'text-slate-700' : 'text-slate-400'}`}
-        >
-            {label}
+        <li className={`relative py-1 pr-4 pl-3 text-right text-xs ${connected ? 'text-slate-700' : 'text-slate-400'}`}>
+            <p className="truncate">{label}</p>
             <Handle type="source" id={name} position={Position.Right} className="!size-3 !bg-emerald-500" />
         </li>
     );
