@@ -377,7 +377,13 @@ async fn an_interrupted_broadcast_queues_only_what_is_left(app: Application) -> 
     })
     .await?;
     let starts_at = laravel::now().timestamp();
-    app.job(QueueBroadcast { campaign, starts_at }).await.assert_succeeded();
+    app.job(QueueBroadcast {
+        campaign,
+        starts_at,
+        retry: false,
+    })
+    .await
+    .assert_succeeded();
 
     queue.assert_pushed_times::<SendMessage>(2);
     queue.assert_not_pushed_where::<SendMessage>(|job| job.message.id == sent.id);

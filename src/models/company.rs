@@ -6,8 +6,8 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{
-    AutoReply, Campaign, Contact, ContactImport, ContactList, Conversation, Invitation, Message, MessageTemplate,
-    SmartSegment, Tag, User, WhatsAppAccount,
+    ApiKey, AutoReply, Campaign, Contact, ContactImport, ContactList, Conversation, Invitation, MediaFile, Message,
+    MessageTemplate, QuickReply, SmartSegment, Tag, Trigger, User, Webhook, WhatsAppAccount,
 };
 
 /// First URL segments the app uses itself, so no company may take them as its slug.
@@ -66,6 +66,9 @@ pub struct Company {
     /// Template messages the company may send in any 24 hours.
     #[default]
     pub daily_template_limit: i64,
+    /// The IANA name, such as `Asia/Kolkata`, of the timezone its broadcasts are scheduled in.
+    #[default]
+    pub timezone: String,
     /// When the last message of its broadcasts is due, so the next broadcast starts after it.
     pub broadcasting_until: Option<Timestamp>,
     pub created_at: Timestamp,
@@ -97,6 +100,16 @@ pub struct Company {
     pub conversations: HasMany<Conversation>,
     #[has_many]
     pub auto_replies: HasMany<AutoReply>,
+    #[has_many]
+    pub api_keys: HasMany<ApiKey>,
+    #[has_many]
+    pub triggers: HasMany<Trigger>,
+    #[has_many]
+    pub webhooks: HasMany<Webhook>,
+    #[has_many]
+    pub quick_replies: HasMany<QuickReply>,
+    #[has_many]
+    pub media_files: HasMany<MediaFile>,
 }
 
 impl Company {

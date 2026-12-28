@@ -16,7 +16,12 @@ const navigation = [
     { uri: '/message-templates', label: 'Templates' },
     { uri: '/campaigns', label: 'Broadcasts' },
     { uri: '/auto-replies', label: 'Auto-replies' },
+    { uri: '/quick-replies', label: 'Quick replies' },
+    { uri: '/triggers', label: 'Triggered messages', managersOnly: true },
+    { uri: '/integrations', label: 'Integrations', managersOnly: true },
+    { uri: '/webhooks', label: 'Webhooks', nested: true, managersOnly: true },
     { uri: '/members', label: 'Team', managersOnly: true },
+    { uri: '/company-settings/edit', label: 'Settings', managersOnly: true },
     { uri: '/whatsapp-account/edit', label: 'WhatsApp', ownersOnly: true },
 ];
 

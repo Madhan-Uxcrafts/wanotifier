@@ -95,7 +95,7 @@ async fn new_records_belong_to_the_signed_in_users_company(app: Application) -> 
         ("tags", json!({ "name": "VIP", "color": "sky" })),
         (
             "auto-replies",
-            json!({ "keyword": "hi", "match_type": "exact", "reply": "Hello" }),
+            json!({ "keywords": ["hi"], "match_type": "exact", "content": { "type": "text", "body": "Hello" } }),
         ),
         (
             "message-templates",
@@ -317,6 +317,8 @@ async fn pages_only_show_the_companys_own_records(app: Application) -> laravel::
         ("campaigns", "campaigns", 0),
         ("campaigns/create", "templates", 0),
         ("campaigns/create", "lists", 0),
+        ("campaigns/create", "tags", 0),
+        ("campaigns/create", "attribute_names", 0),
         ("auto-replies", "auto_replies", 0),
         ("conversations?view=all", "conversations.data", 1),
         ("", "campaigns", 0),
@@ -383,7 +385,8 @@ async fn another_companys_records_cannot_be_opened_or_changed(app: Application) 
     let theirs = Records::create().await?;
     let contact = json!({ "first_name": "Changed", "phone": "919812345678" });
     let template = json!({ "name": "changed", "category": "utility", "language": "en_US", "body": "Changed" });
-    let auto_reply = json!({ "keyword": "changed", "match_type": "exact", "reply": "Changed" });
+    let auto_reply =
+        json!({ "keywords": ["changed"], "match_type": "exact", "content": { "type": "text", "body": "Changed" } });
 
     for (method, uri, input) in [
         (Method::GET, format!("contacts/{}/edit", theirs.contact.id), json!({})),
@@ -448,6 +451,22 @@ async fn another_companys_records_cannot_be_opened_or_changed(app: Application) 
         ),
         (Method::GET, format!("campaigns/{}", theirs.campaign.id), json!({})),
         (Method::DELETE, format!("campaigns/{}", theirs.campaign.id), json!({})),
+        (Method::GET, format!("campaigns/{}/edit", theirs.campaign.id), json!({})),
+        (
+            Method::PUT,
+            format!("campaigns/{}", theirs.campaign.id),
+            json!({ "title": "Changed" }),
+        ),
+        (
+            Method::DELETE,
+            format!("campaigns/{}/schedule", theirs.campaign.id),
+            json!({}),
+        ),
+        (
+            Method::GET,
+            format!("campaigns/{}/export", theirs.campaign.id),
+            json!({}),
+        ),
         (
             Method::POST,
             format!("campaigns/{}/launch", theirs.campaign.id),
@@ -563,6 +582,39 @@ async fn forms_refuse_another_companys_records(app: Application) -> laravel::Res
             }),
             "smart_segment_ids.0",
         ),
+        (
+            "campaigns".to_owned(),
+            json!({
+                "title": "Diwali",
+                "message_template_id": template.id,
+                "body_params": ["{name}"],
+                "contact_list_ids": [list.id],
+                "included_tag_ids": [theirs.tag.id],
+            }),
+            "included_tag_ids.0",
+        ),
+        (
+            "campaigns".to_owned(),
+            json!({
+                "title": "Diwali",
+                "message_template_id": template.id,
+                "body_params": ["{name}"],
+                "contact_list_ids": [list.id],
+                "excluded_tag_ids": [theirs.tag.id],
+            }),
+            "excluded_tag_ids.0",
+        ),
+        (
+            "campaigns".to_owned(),
+            json!({
+                "title": "Diwali",
+                "message_template_id": template.id,
+                "body_params": ["{name}"],
+                "contact_list_ids": [list.id],
+                "read_tag_id": theirs.tag.id,
+            }),
+            "read_tag_id",
+        ),
     ] {
         app.post(format!("/{}/{uri}", company.slug))
             .acting_as(&user)
@@ -570,6 +622,13 @@ async fn forms_refuse_another_companys_records(app: Application) -> laravel::Res
             .await
             .assert_invalid(&[error]);
     }
+
+    theirs.list.contacts().attach(&theirs.contact).await?;
+    app.post(format!("/{}/campaigns/audience", company.slug))
+        .acting_as(&user)
+        .json(json!({ "contact_list_ids": [theirs.list.id], "smart_segment_ids": [theirs.segment.id] }))
+        .await
+        .assert_json(json!({ "count": 0 }));
 
     app.post(format!("/{}/contact-imports", company.slug))
         .acting_as(&user)
@@ -677,6 +736,13 @@ async fn agents_work_with_contacts_and_chats_but_cannot_manage_the_company(app: 
         (Method::POST, "campaigns".to_owned()),
         (Method::DELETE, format!("campaigns/{}", campaign.id)),
         (Method::POST, format!("campaigns/{}/launch", campaign.id)),
+        (Method::POST, "campaigns/audience".to_owned()),
+        (Method::GET, format!("campaigns/{}/edit", campaign.id)),
+        (Method::PUT, format!("campaigns/{}", campaign.id)),
+        (Method::DELETE, format!("campaigns/{}/schedule", campaign.id)),
+        (Method::GET, format!("campaigns/{}/export", campaign.id)),
+        (Method::GET, "company-settings/edit".to_owned()),
+        (Method::PUT, "company-settings".to_owned()),
         (Method::GET, "auto-replies/create".to_owned()),
         (Method::POST, "auto-replies".to_owned()),
         (Method::GET, format!("auto-replies/{}/edit", auto_reply.id)),

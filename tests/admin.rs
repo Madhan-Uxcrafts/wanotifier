@@ -185,3 +185,32 @@ async fn only_the_command_makes_and_unmakes_super_admins(app: Application) -> la
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_command_can_create_a_super_admin(app: Application) -> laravel::Result<()> {
+    let question = "Create a super admin with this email?";
+
+    app.command("users:super-admin new@example.com --revoke").await;
+    app.command("users:super-admin new@example.com")
+        .expects_confirmation(question, false)
+        .await;
+    app.assert_database_count("users", 0).await;
+
+    app.command("users:super-admin New@example.com")
+        .expects_confirmation(question, true)
+        .expects_question("What is their name?", "Asha")
+        .expects_password("Choose a password", "a-test-password")
+        .await
+        .assert_successful();
+
+    app.post("/login")
+        .form([("email", "new@example.com"), ("password", "a-test-password")])
+        .await
+        .assert_redirect();
+    let admin = User::first_where(User::email.eq("new@example.com"))
+        .await?
+        .expect("the user was created");
+    app.get("/admin").acting_as(&admin).await.assert_ok();
+
+    Ok(())
+}

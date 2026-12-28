@@ -4,11 +4,17 @@ import { Badge, Card, EmptyState, LinkButton } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import type { AutoReply } from '@/types';
+import { summarize } from '@/types/messages';
 
-export default function Index({ auto_replies }: { auto_replies: AutoReply[] }) {
+interface Props {
+    auto_replies: AutoReply[];
+    contact_counts: Record<number, number>;
+}
+
+export default function Index({ auto_replies, contact_counts }: Props) {
     const { company, path } = useCompany();
     function destroy(autoReply: AutoReply) {
-        if (confirm(`Delete the auto-reply for "${autoReply.keyword}"?`)) {
+        if (confirm(`Delete the auto-reply for "${autoReply.keywords.join(', ')}"?`)) {
             router.delete(path(`/auto-replies/${autoReply.id}`), { preserveScroll: true });
         }
     }
@@ -20,8 +26,9 @@ export default function Index({ auto_replies }: { auto_replies: AutoReply[] }) {
         >
             <Card>
                 <p className="mb-4 text-sm text-slate-500">
-                    When an incoming message matches a keyword, the reply is sent straight away. The first match wins,
-                    in the order shown. STOP and UNSUBSCRIBE are handled separately and never get an auto-reply.
+                    When an incoming message matches any of the keywords, the reply is sent straight away. The first
+                    match wins, in the order shown. STOP and UNSUBSCRIBE are handled separately and never get an
+                    auto-reply.
                 </p>
                 {auto_replies.length === 0 ? (
                     <EmptyState title="No auto-replies yet">
@@ -34,6 +41,8 @@ export default function Index({ auto_replies }: { auto_replies: AutoReply[] }) {
                                 <tr>
                                     <th className="py-2 pr-4 font-medium">When a message</th>
                                     <th className="py-2 pr-4 font-medium">Reply</th>
+                                    <th className="py-2 pr-4 font-medium">Runs</th>
+                                    <th className="py-2 pr-4 font-medium">Contacts</th>
                                     <th className="py-2 pr-4 font-medium">Status</th>
                                     <th className="py-2" />
                                 </tr>
@@ -41,25 +50,36 @@ export default function Index({ auto_replies }: { auto_replies: AutoReply[] }) {
                             <tbody className="divide-y divide-slate-100">
                                 {auto_replies.map((autoReply) => (
                                     <tr key={autoReply.id}>
-                                        <td className="py-2.5 pr-4 whitespace-nowrap">
+                                        <td className="max-w-xs py-2.5 pr-4">
                                             <span className="text-slate-500">
                                                 {autoReply.match_type === 'exact' ? 'is exactly' : 'contains'}
                                             </span>{' '}
-                                            <span className="font-medium">"{autoReply.keyword}"</span>
+                                            <span className="font-medium">{autoReply.keywords.join(', ')}</span>
                                         </td>
                                         <td className="max-w-md truncate py-2.5 pr-4 text-slate-600">
-                                            {autoReply.reply}
+                                            {autoReply.content
+                                                ? summarize(autoReply.content)
+                                                : `Template: ${autoReply.message_template?.name ?? 'deleted'}`}
+                                        </td>
+                                        <td className="py-2.5 pr-4 tabular-nums">{autoReply.runs_count ?? 0}</td>
+                                        <td className="py-2.5 pr-4 tabular-nums">
+                                            {contact_counts[autoReply.id] ?? 0}
                                         </td>
                                         <td className="py-2.5 pr-4">
                                             <Badge status={autoReply.active ? 'active' : 'paused'} />
                                         </td>
                                         <td className="py-2.5 text-right whitespace-nowrap">
+                                            <Link
+                                                href={path(`/auto-replies/${autoReply.id}`)}
+                                                className="text-emerald-700 hover:underline"
+                                            >
+                                                Log
+                                            </Link>
                                             {company.can_manage && (
                                                 <>
-                                                    {' '}
                                                     <Link
                                                         href={path(`/auto-replies/${autoReply.id}/edit`)}
-                                                        className="text-emerald-700 hover:underline"
+                                                        className="ml-4 text-emerald-700 hover:underline"
                                                     >
                                                         Edit
                                                     </Link>
@@ -70,7 +90,7 @@ export default function Index({ auto_replies }: { auto_replies: AutoReply[] }) {
                                                         Delete
                                                     </button>
                                                 </>
-                                            )}{' '}
+                                            )}
                                         </td>
                                     </tr>
                                 ))}

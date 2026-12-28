@@ -204,10 +204,12 @@ const statusStyles: Record<
     | 'unsubscribed'
     | 'sending'
     | 'not sent'
+    | 'scheduled'
     | 'active'
     | 'paused'
     | 'processing'
-    | 'completed',
+    | 'completed'
+    | 'skipped',
     string
 > = {
     draft: 'bg-slate-100 text-slate-700',
@@ -223,13 +225,15 @@ const statusStyles: Record<
     subscribed: 'bg-emerald-100 text-emerald-800',
     unsubscribed: 'bg-slate-100 text-slate-600',
     sending: 'bg-sky-100 text-sky-800',
-    'not sent': 'bg-slate-100 text-slate-700',
+    'not sent': 'bg-rose-100 text-rose-800',
+    scheduled: 'bg-amber-100 text-amber-800',
     open: 'bg-emerald-100 text-emerald-800',
     closed: 'bg-slate-100 text-slate-600',
     active: 'bg-emerald-100 text-emerald-800',
     paused: 'bg-slate-100 text-slate-600',
     processing: 'bg-sky-100 text-sky-800',
     completed: 'bg-emerald-100 text-emerald-800',
+    skipped: 'bg-amber-100 text-amber-800',
 };
 
 export function Badge({ status }: { status: keyof typeof statusStyles }) {
@@ -279,11 +283,13 @@ export function Pagination<T>({ paginator }: { paginator: Paginator<T> }) {
 
 /** A WhatsApp-style chat bubble that previews how a template will look on the recipient's phone. */
 export function MessagePreview({
+    media,
     header,
     body,
     footer,
     buttons,
 }: {
+    media?: ReactNode;
     header?: string | null;
     body: string;
     footer?: string | null;
@@ -293,6 +299,7 @@ export function MessagePreview({
         <div className="rounded-xl bg-[#e5ddd5] p-4">
             <div className="max-w-xs space-y-1">
                 <div className="rounded-lg rounded-tl-none bg-white p-3 text-sm text-slate-900 shadow-xs">
+                    {media && <div className="mb-2">{media}</div>}
                     {header && <p className="mb-1 font-semibold">{header}</p>}
                     <p
                         className="whitespace-pre-wrap"

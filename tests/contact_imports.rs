@@ -1,4 +1,6 @@
-use app::models::{Company, Contact, ContactAttribute, ContactImport, ContactList, ImportStatus, Role, Tag, User};
+use app::models::{
+    Company, Contact, ContactAttribute, ContactImport, ContactList, ImportStatus, Role, Tag, User, Webhook,
+};
 use laravel::http::client::Attachment;
 use laravel::model::create;
 use laravel::storage;
@@ -35,6 +37,7 @@ async fn mapped_columns_are_imported_without_losing_existing_details(app: Applic
     let disk = storage::fake("local")?;
     let company = Company::factory().create().await?;
     let user = User::factory().member_of(&company, Role::Admin).create().await?;
+    Webhook::factory().recycle(&company).create().await?;
     let list = ContactList::factory().recycle(&company).create().await?;
     let tag = Tag::factory().recycle(&company).create().await?;
     let existing = create!(Contact {
@@ -80,6 +83,8 @@ async fn mapped_columns_are_imported_without_losing_existing_details(app: Applic
     assert_eq!(import.status, ImportStatus::Completed);
     assert_eq!((import.processed, import.skipped, import.total), (3, 1, 3));
     disk.assert_missing(&import.path).await;
+    // One import could announce thousands of contacts...
+    app.assert_database_count("webhook_deliveries", 0).await;
 
     Ok(())
 }

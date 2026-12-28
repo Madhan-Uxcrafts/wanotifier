@@ -1,3 +1,5 @@
+import type { MediaKind, MessageContent, ReceivedContent, TemplateValues } from './messages';
+
 export type Role = 'owner' | 'admin' | 'agent';
 
 export interface User {
@@ -59,12 +61,13 @@ export interface Contact {
 
 export type TemplateCategory = 'marketing' | 'utility' | 'authentication';
 export type TemplateStatus = 'draft' | 'pending' | 'approved' | 'rejected';
-export type ButtonKind = 'quick_reply' | 'url' | 'phone_number';
+export type ButtonKind = 'quick_reply' | 'url' | 'phone_number' | 'copy_code';
 
 export interface TemplateButton {
     kind: ButtonKind;
     text: string;
     value: string | null;
+    example: string | null;
 }
 
 export interface MessageTemplate {
@@ -73,6 +76,8 @@ export interface MessageTemplate {
     category: TemplateCategory;
     language: string;
     header_text: string | null;
+    header_media_kind: MediaKind | null;
+    header_media_id: number | null;
     body: string;
     footer: string | null;
     buttons: TemplateButton[];
@@ -88,8 +93,15 @@ export interface Message {
     id: number;
     direction: 'outbound' | 'inbound';
     body: string;
+    content: MessageContent | null;
+    received: ReceivedContent | null;
+    template_header_media_id: number | null;
+    campaign_id: number | null;
     status: MessageStatus;
     error: string | null;
+    attempts: number;
+    retry_at: string | null;
+    past_failures: { failed_at: string; error: string | null }[];
     created_at: string;
     contact?: Contact;
     message_template_id: number | null;
@@ -102,7 +114,19 @@ export interface Campaign {
     title: string;
     message_template_id: number;
     body_params: string[];
+    header_media_id: number | null;
+    button_params: string[];
+    scheduled_at: string | null;
     launched_at: string | null;
+    launch_error: string | null;
+    retry_waits: number[];
+    sent_tag_id: number | null;
+    delivered_tag_id: number | null;
+    read_tag_id: number | null;
+    failed_tag_id: number | null;
+    unsubscribe_unreachable: boolean;
+    summary_after_hours: number | null;
+    summary_sent_at: string | null;
     created_at: string;
     message_template?: MessageTemplate;
     messages_count?: number;
@@ -135,6 +159,28 @@ export function formatDate(value: string | null): string {
     return value ? new Date(value).toLocaleString() : '—';
 }
 
+/** A moment on a company's own clock, wherever the person looking at it is. */
+export function formatInTimezone(value: string, timezone: string): string {
+    return new Date(value).toLocaleString([], {
+        timeZone: timezone,
+        dateStyle: 'medium',
+        timeStyle: 'short',
+    });
+}
+
+export type CampaignState = 'draft' | 'scheduled' | 'not sent' | 'sent';
+
+export function campaignState(campaign: Campaign): CampaignState {
+    if (campaign.launched_at) {
+        return 'sent';
+    }
+    if (campaign.launch_error) {
+        return 'not sent';
+    }
+
+    return campaign.scheduled_at ? 'scheduled' : 'draft';
+}
+
 export type TagColor = 'slate' | 'red' | 'amber' | 'emerald' | 'sky' | 'indigo' | 'violet' | 'pink';
 
 export interface Tag {
@@ -162,10 +208,21 @@ export type MatchType = 'exact' | 'contains';
 
 export interface AutoReply {
     id: number;
-    keyword: string;
+    keywords: string[];
     match_type: MatchType;
-    reply: string;
+    content: MessageContent | null;
+    message_template_id: number | null;
+    template_values: TemplateValues | null;
     active: boolean;
+    runs_count?: number;
+    message_template?: MessageTemplate | null;
+}
+
+export interface AutoReplyRun {
+    id: number;
+    error: string | null;
+    created_at: string;
+    contact?: Contact | null;
 }
 
 export function formatTime(value: string): string {
@@ -212,4 +269,71 @@ export interface ContactImport {
     total: number;
     started_at: string | null;
     finished_at: string | null;
+}
+
+export interface ApiKey {
+    id: number;
+    name: string;
+    last_four: string;
+    last_used_at: string | null;
+    created_at: string;
+}
+
+export type TriggerAudience = 'request' | 'contact' | 'list';
+export type TriggerMapping = Record<'recipients' | 'phone' | 'name' | 'lists' | 'tags', string | null>;
+
+export interface TriggerVariable {
+    path: string | null;
+    fallback: string | null;
+}
+
+export interface Trigger {
+    id: number;
+    title: string;
+    message_template_id: number | null;
+    active: boolean;
+    delay_minutes: number;
+    audience: TriggerAudience;
+    contact_list_id: number | null;
+    mapping: TriggerMapping;
+    variables: TriggerVariable[];
+    sample: string | null;
+    created_at: string;
+    message_template?: MessageTemplate | null;
+    trigger_requests_count?: number;
+}
+
+export interface TriggerRequest {
+    id: number;
+    idempotency_key: string | null;
+    payload: string;
+    status: 'queued' | 'skipped' | 'rejected';
+    error: string | null;
+    queued: number;
+    skipped: number;
+    results: { phone: string; skipped: string | null }[];
+    created_at: string;
+}
+
+export type WebhookEvent = 'message.received' | 'message.status' | 'contact.created' | 'contact.updated';
+
+export interface Webhook {
+    id: number;
+    url: string;
+    events: WebhookEvent[];
+    active: boolean;
+    created_at: string;
+}
+
+export interface WebhookDelivery {
+    id: number;
+    delivery_id: string;
+    event: WebhookEvent;
+    payload: string;
+    status: 'pending' | 'delivered' | 'failed';
+    attempts: number;
+    response_status: number | null;
+    error: string | null;
+    last_attempt_at: string | null;
+    created_at: string;
 }

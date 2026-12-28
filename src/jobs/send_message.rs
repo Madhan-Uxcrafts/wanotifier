@@ -3,8 +3,12 @@ use laravel::model::update;
 use laravel::prelude::*;
 use laravel::queue::{Attempt, Queueable, job};
 
-use crate::models::{Company, Contact, Direction, Message, MessageStatus, MessageTemplate, WhatsAppAccount};
-use crate::services::whatsapp;
+use crate::actions::campaign_results::{is_temporary, record_failure, record_progress};
+use crate::actions::media;
+use crate::models::{
+    Company, Contact, Direction, Message, MessageContent, MessageStatus, MessageTemplate, WhatsAppAccount,
+};
+use crate::services::whatsapp::{self, WhatsAppError};
 
 const TRIES: u32 = 3;
 
@@ -14,13 +18,17 @@ pub struct SendMessage {
     pub message: Message,
 }
 
-#[job(name = "messages.send", tries = 3, backoff = [30.seconds(), 5.minutes()])]
+#[job(name = "messages.send", tries = 3, backoff = [30.seconds(), 5.minutes()], timeout = 3.minutes())]
 impl SendMessage {
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
         // An interrupted broadcast can queue the same message twice. This outlasts the job's timeout...
-        let lock = cache::lock(&format!("messages.send.{}", self.message.id), 90.seconds())?;
+        let lock = cache::lock(&format!("messages.send.{}", self.message.id), 200.seconds())?;
 
-        if lock.get(async || send(self.message, attempt).await).await?.is_none() {
+        if lock
+            .get(async || Box::pin(send(self.message, attempt)).await)
+            .await?
+            .is_none()
+        {
             attempt.release(1.minutes());
         }
 
@@ -37,16 +45,10 @@ async fn send(mut message: Message, attempt: &Attempt) -> laravel::Result<()> {
 
     let contact = Contact::find_or_fail(message.contact_id).await?;
     if let Some(reason) = reason_to_skip(&message, &contact).await? {
-        update!(message {
-            status: MessageStatus::Failed,
-            error: reason
-        })
-        .await?;
-
-        return Ok(());
+        return record_failure(&mut message, Some(reason.to_owned()), None).await;
     }
 
-    match deliver(&message, &contact).await {
+    match Box::pin(deliver(&message, &contact)).await {
         Ok(wa_message_id) => {
             update!(message {
                 status: MessageStatus::Sent,
@@ -54,24 +56,41 @@ async fn send(mut message: Message, attempt: &Attempt) -> laravel::Result<()> {
                 error: None::<String>,
             })
             .await?;
+
+            // Saved separately, so that nothing that goes wrong here makes it look unsent...
+            record_progress(&mut message, MessageStatus::Sent).await
         }
-        Err(error) if attempt.number() < TRIES => return Err(error),
         Err(error) => {
-            update!(message {
-                status: MessageStatus::Failed,
-                error: error.to_string()
-            })
-            .await?;
+            let code = match error.downcast_ref::<WhatsAppError>() {
+                Some(WhatsAppError::Rejected(_, code)) => *code,
+                _ => None,
+            };
+            if attempt.number() < TRIES && code.is_none_or(is_temporary) {
+                return Err(error);
+            }
+
+            record_failure(&mut message, Some(error.to_string()), code).await
         }
     }
-
-    Ok(())
 }
 
 /// Things that can change while a message waits in the queue.
 async fn reason_to_skip(message: &Message, contact: &Contact) -> laravel::Result<Option<&'static str>> {
     if message.campaign_id.is_some() && !contact.subscribed {
         return Ok(Some("This contact opted out before the broadcast reached them."));
+    }
+    let mut values = message
+        .template_params
+        .iter()
+        .chain(message.template_button_params.iter());
+    if message.campaign_id.is_some() && values.any(|value| value.trim().is_empty()) {
+        return Ok(Some(
+            "This contact lacks a detail that the message needs, and the broadcast has nothing to say instead.",
+        ));
+    }
+
+    if message.trigger_request_id.is_some() && !contact.subscribed {
+        return Ok(Some("This contact opted out before the message reached them."));
     }
 
     let company = Company::find_or_fail(message.company_id).await?;
@@ -85,8 +104,32 @@ async fn deliver(message: &Message, contact: &Contact) -> laravel::Result<String
     match message.message_template_id {
         Some(template_id) => {
             let template = MessageTemplate::find_or_fail(template_id).await?;
-            whatsapp::send_template(&account, &contact.phone, &template, &message.template_params).await
+            let header = match message.template_header_media_id {
+                Some(id) => Some(media::upload_to_whatsapp(&account, id).await?),
+                None => None,
+            };
+
+            whatsapp::send_template(
+                &account,
+                &contact.phone,
+                &template,
+                header.as_ref(),
+                &message.template_params,
+                &message.template_button_params,
+            )
+            .await
         }
-        None => whatsapp::send_text(&account, &contact.phone, &message.body).await,
+        None => {
+            let content = message
+                .content
+                .clone()
+                .unwrap_or_else(|| MessageContent::text(&message.body));
+            let file = match content.media() {
+                Some((id, _)) => Some(media::upload_to_whatsapp(&account, id).await?),
+                None => None,
+            };
+
+            whatsapp::send_content(&account, &contact.phone, &content, file.as_ref()).await
+        }
     }
 }
