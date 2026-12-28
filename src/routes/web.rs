@@ -5,13 +5,15 @@ use laravel::rate_limit::Limit;
 use laravel::routing::resource;
 
 use crate::http::handlers::{
-    auto_replies, campaign_launches, campaigns, contact_bulk_actions, contact_exports, contact_imports, contact_lists,
-    contact_template_messages, contacts, conversation_replies, conversations, dashboard, email_verifications, home,
-    invitation_acceptances, invitations, invited_accounts, members, message_templates, password_reset_links,
-    password_resets, registrations, sessions, smart_segment_previews, smart_segments, tags, template_submissions,
-    template_syncs, whatsapp_account,
+    admin, auto_replies, campaign_launches, campaigns, contact_bulk_actions, contact_exports, contact_imports,
+    contact_lists, contact_template_messages, contacts, conversation_replies, conversations, dashboard,
+    email_verifications, home, invitation_acceptances, invitations, invited_accounts, members, message_templates,
+    password_reset_links, password_resets, registrations, sessions, smart_segment_previews, smart_segments, tags,
+    template_submissions, template_syncs, whatsapp_account,
 };
-use crate::http::middleware::{ensure_company_manager, ensure_company_member, ensure_company_owner};
+use crate::http::middleware::{
+    ensure_company_manager, ensure_company_member, ensure_company_owner, ensure_super_admin,
+};
 
 pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -54,6 +56,17 @@ pub fn routes(route: &mut Router) {
         route.get("/invitations/{token}/acceptance", invitation_acceptances::create);
         route.post("/invitations/{token}/acceptance", invitation_acceptances::store);
     });
+
+    route
+        .prefix("/admin")
+        .middleware((Authenticate, RequireVerifiedEmail, ensure_super_admin))
+        .group(|route| {
+            route.get("/", admin::companies::index);
+            route.get("/actions", admin::actions::index);
+            route.put("/companies/{company}/limit", admin::company_limits::update);
+            route.post("/companies/{company}/suspension", admin::company_suspensions::store);
+            route.delete("/companies/{company}/suspension", admin::company_suspensions::destroy);
+        });
 
     route
         .prefix("/{company}")

@@ -1,3 +1,4 @@
+mod admin_action;
 mod auto_reply;
 mod campaign;
 mod company;
@@ -15,6 +16,7 @@ mod template_send;
 mod user;
 mod whatsapp_account;
 
+pub use admin_action::{AdminAction, AdminActionKind};
 pub use auto_reply::{AutoReply, AutoReplyFactory, MatchType};
 pub use campaign::{Campaign, CampaignFactory};
 pub use company::{Company, CompanyFactory, CompanyPolicy, CompanyStatus, Membership, Role};

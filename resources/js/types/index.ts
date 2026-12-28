@@ -18,7 +18,7 @@ export interface CurrentCompany extends Company {
 
 export interface SharedProps {
     name: string;
-    auth: { user: User | null };
+    auth: { user: User | null; is_super_admin: boolean };
     company: CurrentCompany | null;
     companies: Company[];
     whatsappConnected: boolean;
