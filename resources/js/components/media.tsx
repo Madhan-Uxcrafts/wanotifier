@@ -127,7 +127,9 @@ export function MediaUpload({
                     Uploading… {Math.round(progress?.percentage ?? 0)}%
                 </span>
             )}
-            {!processing && chosen && <span className="block text-xs text-emerald-700">Using {chosen.name}</span>}
+            {!processing && value && (
+                <span className="block text-xs text-emerald-700">Using {chosen?.name ?? 'the saved file'}</span>
+            )}
             {message ? (
                 <span className="block text-xs text-rose-600">{message}</span>
             ) : (

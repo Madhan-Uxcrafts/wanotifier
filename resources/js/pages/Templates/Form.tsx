@@ -241,7 +241,7 @@ export default function Form({ template, media }: { template: MessageTemplate | 
                                     return (
                                         <div
                                             key={index}
-                                            className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-[10rem_1fr_1fr_auto]"
+                                            className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-[1fr_auto]"
                                         >
                                             <Select
                                                 value={button.kind}
@@ -259,23 +259,6 @@ export default function Form({ template, media }: { template: MessageTemplate | 
                                                     </option>
                                                 ))}
                                             </Select>
-                                            <Input
-                                                placeholder="Button text"
-                                                maxLength={40}
-                                                value={button.text}
-                                                onChange={(event) => updateButton(index, { text: event.target.value })}
-                                            />
-                                            {kind?.valueLabel ? (
-                                                <Input
-                                                    placeholder={kind.valueLabel}
-                                                    value={button.value ?? ''}
-                                                    onChange={(event) =>
-                                                        updateButton(index, { value: event.target.value })
-                                                    }
-                                                />
-                                            ) : (
-                                                <span />
-                                            )}
                                             <Button
                                                 type="button"
                                                 variant="secondary"
@@ -288,8 +271,27 @@ export default function Form({ template, media }: { template: MessageTemplate | 
                                             >
                                                 Remove
                                             </Button>
+                                            <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+                                                <Input
+                                                    placeholder="Button text"
+                                                    maxLength={40}
+                                                    value={button.text}
+                                                    onChange={(event) =>
+                                                        updateButton(index, { text: event.target.value })
+                                                    }
+                                                />
+                                                {kind?.valueLabel && (
+                                                    <Input
+                                                        placeholder={kind.valueLabel}
+                                                        value={button.value ?? ''}
+                                                        onChange={(event) =>
+                                                            updateButton(index, { value: event.target.value })
+                                                        }
+                                                    />
+                                                )}
+                                            </div>
                                             {button.kind === 'url' && (button.value ?? '').includes('{{1}}') && (
-                                                <div className="sm:col-span-4">
+                                                <div className="sm:col-span-2">
                                                     <Input
                                                         aria-label="Example"
                                                         placeholder="An example of what replaces {{1}}, such as summer-sale"
@@ -300,7 +302,7 @@ export default function Form({ template, media }: { template: MessageTemplate | 
                                                     />
                                                 </div>
                                             )}
-                                            {error && <p className="text-xs text-rose-600 sm:col-span-4">{error}</p>}
+                                            {error && <p className="text-xs text-rose-600 sm:col-span-2">{error}</p>}
                                         </div>
                                     );
                                 })}
