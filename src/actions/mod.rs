@@ -2,6 +2,7 @@ pub mod campaign_results;
 pub mod campaign_retries;
 pub mod campaign_summaries;
 pub mod campaigns;
+pub mod chatbots;
 pub mod companies;
 pub mod contact_imports;
 pub mod contacts;

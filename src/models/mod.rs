@@ -2,6 +2,8 @@ mod admin_action;
 mod api_key;
 mod auto_reply;
 mod campaign;
+mod chatbot;
+pub mod chatbot_flow;
 mod company;
 mod contact;
 mod contact_attribute;
@@ -26,6 +28,11 @@ pub use admin_action::{AdminAction, AdminActionKind};
 pub use api_key::ApiKey;
 pub use auto_reply::{AutoReply, AutoReplyFactory, AutoReplyRun, MatchType};
 pub use campaign::{Campaign, CampaignFactory};
+pub use chatbot::{Answer, Chatbot, ChatbotFactory, ChatbotSession, ChatbotVersion, ChatbotVisit, SessionStatus};
+pub use chatbot_flow::{
+    AnswerKind, CallMethod, Comparison, Field, Flow, FlowTrigger, Output, Person, Position, Rule, SavedField, Step,
+    StepAction, TriggerOn, WordMatch,
+};
 pub use company::{Company, CompanyFactory, CompanyPolicy, CompanyStatus, Membership, Role};
 pub use contact::{Contact, ContactFactory};
 pub use contact_attribute::ContactAttribute;

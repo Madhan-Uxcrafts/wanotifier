@@ -4,7 +4,7 @@ use laravel::validation::invalid;
 
 use crate::actions::inbox::MissingDetail;
 use crate::actions::sending_limits::LimitReached;
-use crate::actions::{inbox, templates};
+use crate::actions::{chatbots, inbox, templates};
 use crate::http::handlers::conversations;
 use crate::models::{
     Company, Contact, Conversation, MessageContent, MessageTemplate, TemplateStatus, TemplateValues, User,
@@ -67,6 +67,7 @@ pub async fn store(
     }
 
     conversation.record_outbound().await?;
+    chatbots::take_over(&conversation, None).await?;
 
     Ok(redirect!(conversations::show, &company, &conversation))
 }

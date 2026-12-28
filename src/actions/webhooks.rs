@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use crate::actions::inbox::MissingDetail;
 use crate::actions::sending_limits::LimitReached;
-use crate::actions::{campaign_results, inbox, outgoing_webhooks, templates};
+use crate::actions::{campaign_results, chatbots, inbox, outgoing_webhooks, templates};
 use crate::jobs::DownloadMedia;
 use crate::models::{
     AutoReply, AutoReplyRun, Company, Contact, ContactCard, Conversation, Direction, MediaKind, Message, MessageStatus,
@@ -257,7 +257,13 @@ pub async fn record(account: &WhatsAppAccount, notification: Notification) -> la
                 }
 
                 for incoming in &value.messages {
-                    record_incoming(account.company_id, incoming, &value.contacts).await?;
+                    // One transaction, so that a message is never saved without the chatbot that answers it...
+                    let phone = Contact::normalize_phone(&incoming.from);
+                    db::transaction_with_attempts(3, async |_| {
+                        chatbots::hold_conversation(account.company_id, &phone).await?;
+                        Box::pin(record_incoming(account.company_id, incoming, &value.contacts)).await
+                    })
+                    .await?;
                 }
             }
             Change::MessageTemplateStatusUpdate(value) => record_template_status(account.company_id, value).await?,
@@ -361,15 +367,17 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
     Conversation::record_inbound(&contact).await?;
 
     if matches!(message.received, Some(ReceivedContent::Media { .. })) {
-        DownloadMedia { message }.dispatch().await?;
+        DownloadMedia {
+            message: message.clone(),
+        }
+        .dispatch()
+        .await?;
     }
 
-    let Some(words) = words else {
-        return Ok(());
-    };
-    let command = words.trim().to_uppercase();
+    let command = words.as_deref().unwrap_or_default().trim().to_uppercase();
     if OPT_OUT_WORDS.contains(&command.as_str()) {
         set_subscribed(&mut contact, false).await?;
+        chatbots::opted_out(&contact).await?;
         return Ok(());
     }
 
@@ -381,6 +389,13 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
         return Ok(());
     }
 
+    if chatbots::receive(&contact, &message, words.as_deref()).await? {
+        return Ok(());
+    }
+
+    let Some(words) = words else {
+        return Ok(());
+    };
     let auto_replies = AutoReply::query()
         .filter(AutoReply::company_id.eq(company_id))
         .filter(AutoReply::is_active())

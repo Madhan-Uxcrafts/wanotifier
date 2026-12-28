@@ -4,6 +4,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
+use crate::actions::chatbots;
 use crate::models::{
     Company, Contact, ContactAttribute, Conversation, ConversationStatus, MediaFile, Message, MessageTemplate,
     QuickReply, ReceivedContent, User,
@@ -134,11 +135,13 @@ pub async fn show(company: Company, mut conversation: Conversation) -> laravel::
 
     let users = company.users().query().order_by(User::name).get().await?;
     let can_send_text = conversation.can_send_text();
+    let answering_bot = chatbots::answering(contact.id).await?;
 
     Ok(inertia::render(
         "Inbox/Show",
         props! {
             conversation, contact, tags, messages, media, templates, quick_replies, users, can_send_text,
+            answering_bot,
             attribute_names => ContactAttribute::names_for(company.id).await?,
         },
     ))

@@ -73,14 +73,7 @@ impl Contact {
     /// custom attribute. In `{city|your city}`, contacts without a city get the words after the bar.
     /// Load `custom_attributes` first.
     pub fn personalize(&self, text: &str) -> String {
-        placeholders(text)
-            .map(|part| match part {
-                Part::Text(text) => text.to_owned(),
-                Part::Detail { name, fallback } => self
-                    .detail(name)
-                    .unwrap_or_else(|| fallback.unwrap_or_default().to_owned()),
-            })
-            .collect()
+        fill_in(text, |name| self.detail(name))
     }
 
     pub fn personalize_all(&self, texts: &[String]) -> Vec<String> {
@@ -125,6 +118,16 @@ impl Contact {
     }
 }
 
+/// Replaces each `{detail}` and `{detail|fallback}` of the text with what `detail` returns for its name.
+pub(super) fn fill_in(text: &str, detail: impl Fn(&str) -> Option<String>) -> String {
+    placeholders(text)
+        .map(|part| match part {
+            Part::Text(text) => text.to_owned(),
+            Part::Detail { name, fallback } => detail(name).unwrap_or_else(|| fallback.unwrap_or_default().to_owned()),
+        })
+        .collect()
+}
+
 enum Part<'a> {
     Text(&'a str),
     Detail { name: &'a str, fallback: Option<&'a str> },
@@ -160,7 +163,7 @@ fn placeholders(mut text: &str) -> impl Iterator<Item = Part<'_>> {
     })
 }
 
-fn required_details(text: &str) -> impl Iterator<Item = &str> {
+pub(super) fn required_details(text: &str) -> impl Iterator<Item = &str> {
     placeholders(text).filter_map(|part| match part {
         Part::Detail { name, fallback: None } => Some(name),
         _ => None,

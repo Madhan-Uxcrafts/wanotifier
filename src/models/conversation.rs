@@ -25,6 +25,8 @@ pub struct Conversation {
     pub unread: bool,
     pub last_message_at: Timestamp,
     pub last_inbound_at: Option<Timestamp>,
+    /// Since when no chatbot answers here, because a person on the team does.
+    pub bots_paused_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
