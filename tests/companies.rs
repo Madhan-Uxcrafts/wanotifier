@@ -1,8 +1,8 @@
 use app::models::{
-    AutoReply, Campaign, Company, Contact, ContactList, Conversation, Direction, Message, MessageStatus,
-    MessageTemplate, Role, Tag, User, WhatsAppAccount,
+    AutoReply, Campaign, Company, Contact, ContactImport, ContactList, Conversation, Direction, Message, MessageStatus,
+    MessageTemplate, Role, SmartSegment, Tag, User, WhatsAppAccount,
 };
-use laravel::db;
+use laravel::db::{self, Json};
 use laravel::http::{Method, client::Attachment};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -83,7 +83,14 @@ async fn new_records_belong_to_the_signed_in_users_company(app: Application) -> 
     let contact = Contact::factory().recycle(&company).create().await?;
 
     for (uri, input) in [
-        ("contacts", json!({ "name": "Asha", "phone": "919876543210" })),
+        (
+            "contacts",
+            json!({ "first_name": "Asha", "phone": "919876543210", "list_ids": [list.id] }),
+        ),
+        (
+            "smart-segments",
+            json!({ "name": "VIPs", "filters": [{ "conditions": [{ "field": "tag", "operator": "equals", "value": "1" }] }] }),
+        ),
         ("contact-lists", json!({ "name": "Leads" })),
         ("tags", json!({ "name": "VIP", "color": "sky" })),
         (
@@ -122,6 +129,13 @@ async fn new_records_belong_to_the_signed_in_users_company(app: Application) -> 
         2
     );
     assert_eq!(Tag::query().filter(Tag::company_id.eq(owned)).count().await?, 1);
+    assert_eq!(
+        SmartSegment::query()
+            .filter(SmartSegment::company_id.eq(owned))
+            .count()
+            .await?,
+        1
+    );
     assert_eq!(
         AutoReply::query()
             .filter(AutoReply::company_id.eq(owned))
@@ -163,14 +177,23 @@ async fn an_import_never_renames_another_companys_contact(app: Application) -> l
     let company = Company::factory().create().await?;
     let user = User::factory().member_of(&company, Role::Admin).create().await?;
 
-    app.post(format!("/{}/contacts/import", company.slug))
+    let list = ContactList::factory().recycle(&company).create().await?;
+
+    app.post(format!("/{}/contact-imports", company.slug))
         .acting_as(&user)
         .attach(
             "file",
-            Attachment::from_data(b"Our Name,919876543210\n".to_vec(), "contacts.csv"),
+            Attachment::from_data(b"Name,Phone\nOur Name,919876543210\n".to_vec(), "contacts.csv"),
         )
+        .form([("contact_list_id", list.id.to_string().as_str())])
         .await
-        .assert_redirect_to(format!("/{}/contacts", company.slug));
+        .assert_redirect();
+    let import = ContactImport::query().first_or_fail().await?;
+    app.put(format!("/{}/contact-imports/{}", company.slug, import.id))
+        .acting_as(&user)
+        .json(json!({ "mapping": ["first_name", "phone"] }))
+        .await
+        .assert_redirect_to(format!("/{}/contact-imports", company.slug));
 
     assert_eq!(Contact::find_or_fail(theirs.id).await?.name, "Their Name");
     app.assert_database_has("contacts", json!({ "company_id": company.id, "name": "Our Name" }))
@@ -270,9 +293,14 @@ async fn pages_only_show_the_companys_own_records(app: Application) -> laravel::
         ("contacts", "contacts.data", 1),
         ("contacts", "lists", 0),
         ("contacts", "tags", 0),
-        ("contacts/create", "lists", 0),
-        ("contacts/create", "tags", 0),
-        ("contacts/import", "lists", 0),
+        ("contacts", "templates", 0),
+        ("contacts", "attribute_names", 0),
+        ("contact-imports", "imports.data", 0),
+        ("contact-imports", "lists", 0),
+        ("contact-imports", "tags", 0),
+        ("smart-segments", "segments", 0),
+        ("smart-segments", "lists", 0),
+        ("campaigns/create", "segments", 0),
         ("contact-lists", "lists", 0),
         ("tags", "tags", 0),
         ("message-templates", "templates", 0),
@@ -343,7 +371,7 @@ async fn another_companys_records_cannot_be_opened_or_changed(app: Application) 
     let company = Company::factory().create().await?;
     let user = User::factory().member_of(&company, Role::Owner).create().await?;
     let theirs = Records::create().await?;
-    let contact = json!({ "name": "Changed", "phone": "919812345678" });
+    let contact = json!({ "first_name": "Changed", "phone": "919812345678" });
     let template = json!({ "name": "changed", "category": "utility", "language": "en_US", "body": "Changed" });
     let auto_reply = json!({ "keyword": "changed", "match_type": "exact", "reply": "Changed" });
 
@@ -351,6 +379,31 @@ async fn another_companys_records_cannot_be_opened_or_changed(app: Application) 
         (Method::GET, format!("contacts/{}/edit", theirs.contact.id), json!({})),
         (Method::PUT, format!("contacts/{}", theirs.contact.id), contact),
         (Method::DELETE, format!("contacts/{}", theirs.contact.id), json!({})),
+        (
+            Method::POST,
+            format!("contacts/{}/template-messages", theirs.contact.id),
+            json!({ "message_template_id": theirs.template.id, "body_params": ["Asha"] }),
+        ),
+        (
+            Method::GET,
+            format!("contact-imports/{}/edit", theirs.import.id),
+            json!({}),
+        ),
+        (
+            Method::PUT,
+            format!("contact-imports/{}", theirs.import.id),
+            json!({ "mapping": ["phone"] }),
+        ),
+        (
+            Method::PUT,
+            format!("smart-segments/{}", theirs.segment.id),
+            json!({ "name": "Changed", "filters": [{ "conditions": [{ "field": "tag", "operator": "equals", "value": "1" }] }] }),
+        ),
+        (
+            Method::DELETE,
+            format!("smart-segments/{}", theirs.segment.id),
+            json!({}),
+        ),
         (
             Method::PUT,
             format!("contact-lists/{}", theirs.list.id),
@@ -452,12 +505,12 @@ async fn forms_refuse_another_companys_records(app: Application) -> laravel::Res
     for (uri, input, error) in [
         (
             "contacts".to_owned(),
-            json!({ "name": "Asha", "phone": "919812345678", "list_ids": [theirs.list.id] }),
+            json!({ "first_name": "Asha", "phone": "919812345678", "list_ids": [theirs.list.id] }),
             "list_ids.0",
         ),
         (
             "contacts".to_owned(),
-            json!({ "name": "Asha", "phone": "919812345678", "tag_ids": [theirs.tag.id] }),
+            json!({ "first_name": "Asha", "phone": "919812345678", "tag_ids": [theirs.tag.id] }),
             "tag_ids.0",
         ),
         (
@@ -490,6 +543,16 @@ async fn forms_refuse_another_companys_records(app: Application) -> laravel::Res
             }),
             "contact_list_ids.0",
         ),
+        (
+            "campaigns".to_owned(),
+            json!({
+                "title": "Diwali",
+                "message_template_id": template.id,
+                "body_params": ["{name}"],
+                "smart_segment_ids": [theirs.segment.id],
+            }),
+            "smart_segment_ids.0",
+        ),
     ] {
         app.post(format!("/{}/{uri}", company.slug))
             .acting_as(&user)
@@ -498,13 +561,13 @@ async fn forms_refuse_another_companys_records(app: Application) -> laravel::Res
             .assert_invalid(&[error]);
     }
 
-    app.post(format!("/{}/contacts/import", company.slug))
+    app.post(format!("/{}/contact-imports", company.slug))
         .acting_as(&user)
         .attach(
             "file",
             Attachment::from_data(b"Asha,919812345678\n".to_vec(), "contacts.csv"),
         )
-        .from(&format!("/{}/contacts/import", company.slug))
+        .from(&format!("/{}/contact-imports", company.slug))
         .form([("contact_list_id", theirs.list.id.to_string().as_str())])
         .await
         .assert_redirect_back_with_errors(&["contact_list_id"]);
@@ -552,6 +615,8 @@ async fn agents_work_with_contacts_and_chats_but_cannot_manage_the_company(app: 
         campaign,
         auto_reply,
         conversation,
+        segment,
+        import,
     } = Records::create().await?;
     let agent = User::factory().member_of(&company, Role::Agent).create().await?;
 
@@ -559,6 +624,7 @@ async fn agents_work_with_contacts_and_chats_but_cannot_manage_the_company(app: 
         "contacts".to_owned(),
         format!("contacts/{}/edit", contact.id),
         "contact-lists".to_owned(),
+        "smart-segments".to_owned(),
         "tags".to_owned(),
         "message-templates".to_owned(),
         format!("campaigns/{}", campaign.id),
@@ -574,8 +640,15 @@ async fn agents_work_with_contacts_and_chats_but_cannot_manage_the_company(app: 
     }
 
     for (method, uri) in [
-        (Method::GET, "contacts/import".to_owned()),
-        (Method::POST, "contacts/import".to_owned()),
+        (Method::GET, "contacts/export".to_owned()),
+        (Method::GET, "contact-imports".to_owned()),
+        (Method::POST, "contact-imports".to_owned()),
+        (Method::GET, format!("contact-imports/{}/edit", import.id)),
+        (Method::PUT, format!("contact-imports/{}", import.id)),
+        (Method::POST, "smart-segments/preview".to_owned()),
+        (Method::POST, "smart-segments".to_owned()),
+        (Method::PUT, format!("smart-segments/{}", segment.id)),
+        (Method::DELETE, format!("smart-segments/{}", segment.id)),
         (Method::DELETE, format!("contacts/{}", contact.id)),
         (Method::POST, "contact-lists".to_owned()),
         (Method::PUT, format!("contact-lists/{}", list.id)),
@@ -611,6 +684,16 @@ async fn agents_work_with_contacts_and_chats_but_cannot_manage_the_company(app: 
 
         assert_eq!(status, 403, "{method} {uri}");
     }
+
+    let bulk_actions = format!("/{}/contacts/bulk-actions", company.slug);
+    for (action, status) in [("unsubscribe", 302), ("delete", 403)] {
+        app.post(&bulk_actions)
+            .acting_as(&agent)
+            .json(json!({ "action": action, "contact_ids": [contact.id] }))
+            .await
+            .assert_status(status);
+    }
+    app.assert_model_exists(&contact).await;
 
     Ok(())
 }
@@ -660,6 +743,8 @@ struct Records {
     campaign: Campaign,
     auto_reply: AutoReply,
     conversation: Conversation,
+    segment: SmartSegment,
+    import: ContactImport,
 }
 
 impl Records {
@@ -686,6 +771,22 @@ impl Records {
         Ok(Records {
             list: ContactList::factory().recycle(&company).create().await?,
             tag: Tag::factory().recycle(&company).create().await?,
+            segment: create!(SmartSegment {
+                company: &company,
+                name: "VIPs",
+                filters: Json(Vec::new())
+            })
+            .await?,
+            import: create!(ContactImport {
+                company: &company,
+                tag_ids: Json(Vec::new()),
+                subscribed: true,
+                path: "contact-imports/theirs.csv",
+                columns: Json(Vec::new()),
+                mapping: Json(Vec::new()),
+                total: 1,
+            })
+            .await?,
             campaign: Campaign::factory()
                 .recycle(&company)
                 .recycle(&template)

@@ -4,15 +4,22 @@ import type { FormEvent } from 'react';
 import { Button, Card, EmptyState, Field, Input, LinkButton, MessagePreview, Select } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
-import { type ContactList, type MessageTemplate, renderBody, variableCount } from '@/types';
+import { type ContactList, type MessageTemplate, type SmartSegment, renderBody, variableCount } from '@/types';
 
-export default function Create({ templates, lists }: { templates: MessageTemplate[]; lists: ContactList[] }) {
+interface Props {
+    templates: MessageTemplate[];
+    lists: ContactList[];
+    segments: SmartSegment[];
+}
+
+export default function Create({ templates, lists, segments }: Props) {
     const { path } = useCompany();
     const { data, setData, post, processing, errors } = useForm({
         title: '',
         message_template_id: '',
         body_params: [] as string[],
         contact_list_ids: [] as number[],
+        smart_segment_ids: [] as number[],
     });
     const fieldErrors = errors as Record<string, string | undefined>;
     const template = templates.find((item) => String(item.id) === data.message_template_id);
@@ -45,6 +52,15 @@ export default function Create({ templates, lists }: { templates: MessageTemplat
             data.contact_list_ids.includes(id)
                 ? data.contact_list_ids.filter((item) => item !== id)
                 : [...data.contact_list_ids, id],
+        );
+    }
+
+    function toggleSegment(id: number) {
+        setData(
+            'smart_segment_ids',
+            data.smart_segment_ids.includes(id)
+                ? data.smart_segment_ids.filter((item) => item !== id)
+                : [...data.smart_segment_ids, id],
         );
     }
 
@@ -138,10 +154,36 @@ export default function Create({ templates, lists }: { templates: MessageTemplat
                                     <p className="text-xs text-rose-600">{errors.contact_list_ids}</p>
                                 )}
                                 <p className="text-xs text-slate-500">
-                                    Up to {recipients.toLocaleString()} contacts. Unsubscribed contacts and duplicates
-                                    across lists are skipped.
+                                    Up to {recipients.toLocaleString()} contacts from lists. Unsubscribed contacts and
+                                    duplicates are skipped.
                                 </p>
                             </fieldset>
+
+                            {segments.length > 0 && (
+                                <fieldset className="space-y-2">
+                                    <legend className="text-sm font-medium text-slate-700">
+                                        Send to smart segments
+                                    </legend>
+                                    <div className="flex flex-wrap gap-2">
+                                        {segments.map((segment) => (
+                                            <label
+                                                key={segment.id}
+                                                className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    checked={data.smart_segment_ids.includes(segment.id)}
+                                                    onChange={() => toggleSegment(segment.id)}
+                                                />
+                                                {segment.name}
+                                            </label>
+                                        ))}
+                                    </div>
+                                    <p className="text-xs text-slate-500">
+                                        A segment's contacts are looked up when the broadcast is sent.
+                                    </p>
+                                </fieldset>
+                            )}
 
                             <Button type="submit" disabled={processing}>
                                 Save broadcast

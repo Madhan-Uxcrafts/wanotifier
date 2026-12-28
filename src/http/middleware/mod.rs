@@ -4,7 +4,7 @@ mod handle_inertia_requests;
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 
-pub use ensure_company_access::{ensure_company_manager, ensure_company_member};
+pub use ensure_company_access::{ensure_company_manager, ensure_company_member, ensure_company_owner};
 pub use handle_inertia_requests::HandleInertiaRequests;
 
 #[middleware]

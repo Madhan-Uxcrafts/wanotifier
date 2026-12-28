@@ -1,24 +1,43 @@
+use laravel::db::{Builder, col};
+use laravel::http::UploadedFile;
 use laravel::inertia::{self, Page, props};
-use laravel::model::{ModelList, create, update};
+use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::storage;
 use laravel::validation::invalid;
 
-use crate::models::{Company, Contact, ContactList, Tag};
+use crate::models::{Company, Contact, ContactAttribute, ContactList, MessageTemplate, Tag};
 
 #[laravel::query]
+#[derive(Clone, Default)]
 pub struct ContactFilters {
-    #[default]
     #[validate(max_length(100))]
-    search: String,
-    list: Option<i64>,
-    tag: Option<i64>,
+    pub search: Option<String>,
+    pub list: Option<i64>,
+    #[default]
+    pub tags: Vec<i64>,
+    pub subscribed: Option<bool>,
+    pub saved: Option<bool>,
+}
+
+#[laravel::query]
+pub struct ContactTable {
+    #[validate(one_of(["status", "created", "modified"]))]
+    sort: Option<String>,
+    #[validate(one_of(["asc", "desc"]))]
+    direction: Option<String>,
+    #[validate(min_value(10), max_value(250))]
+    per_page: Option<u64>,
 }
 
 #[laravel::input(fills = Contact)]
 #[validate(authenticated)]
 pub struct ContactForm {
-    #[validate(required, max_length(255))]
-    name: String,
+    #[fill(skip)]
+    #[validate(required, max_length(120))]
+    first_name: String,
+    #[validate(max_length(120))]
+    last_name: Option<String>,
     #[validate(required, regex(r"\A\+?[0-9][0-9 ()-]{6,24}\z"))]
     phone: String,
     #[transform(lowercase)]
@@ -27,6 +46,12 @@ pub struct ContactForm {
     #[serde(default)]
     subscribed: bool,
     #[fill(skip)]
+    #[validate(image, mimes("jpg", "png"), max_kilobytes(5120))]
+    picture: Option<UploadedFile>,
+    #[fill(skip)]
+    #[serde(default)]
+    remove_picture: bool,
+    #[fill(skip)]
     #[serde(default)]
     #[validate(bail, max_items(50), each(exists(ContactList::id, filter = ContactList::company_id.eq(route::<Company>()))))]
     list_ids: Vec<i64>,
@@ -34,65 +59,125 @@ pub struct ContactForm {
     #[serde(default)]
     #[validate(bail, max_items(50), each(exists(Tag::id, filter = Tag::company_id.eq(route::<Company>()))))]
     tag_ids: Vec<i64>,
+    #[fill(skip)]
+    #[serde(default)]
+    #[validate(max_items(50))]
+    attributes: Vec<AttributeForm>,
 }
 
-pub async fn index(company: Company, Query(filters): Query<ContactFilters>) -> laravel::Result<Page> {
-    let mut contacts = company.contacts().with((Contact::contact_lists, Contact::tags));
+#[laravel::input]
+pub struct AttributeForm {
+    #[validate(required, max_length(50), regex(r"\A[a-z0-9_]+\z"))]
+    name: String,
+    #[validate(required, max_length(500))]
+    value: String,
+}
 
-    if !filters.search.is_empty() {
-        contacts = contacts.filter(Contact::name.contains(&filters.search) | Contact::phone.contains(&filters.search));
+impl ContactFilters {
+    pub fn apply(&self, company_id: i64) -> Builder<Contact> {
+        let mut contacts = Contact::query().filter(Contact::company_id.eq(company_id));
+
+        if let Some(search) = &self.search {
+            let mut matches = Contact::name.contains(search) | Contact::email.contains(search);
+            let digits = Contact::normalize_phone(search);
+            if !digits.is_empty() {
+                matches |= Contact::phone.contains(&digits);
+            }
+
+            contacts = contacts.filter(matches);
+        }
+
+        if let Some(list) = self.list {
+            contacts = contacts.has_where(Contact::contact_lists, ContactList::id.eq(list));
+        }
+
+        if !self.tags.is_empty() {
+            contacts = contacts.has_where(Contact::tags, Tag::id.is_in(&self.tags));
+        }
+
+        contacts
+            .when_some(self.subscribed, |query, subscribed| {
+                query.filter(Contact::subscribed.eq(subscribed))
+            })
+            .when_some(self.saved, |query, saved| query.filter(Contact::saved.eq(saved)))
     }
+}
 
-    if let Some(list) = filters.list {
-        contacts = contacts.has_where(Contact::contact_lists, ContactList::id.eq(list));
-    }
+pub async fn index(
+    company: Company,
+    Query(filters): Query<ContactFilters>,
+    Query(table): Query<ContactTable>,
+) -> laravel::Result<Page> {
+    let sort = table.sort.unwrap_or_else(|| "modified".to_owned());
+    let direction = table.direction.unwrap_or_else(|| "desc".to_owned());
+    let per_page = table.per_page.unwrap_or(10);
 
-    if let Some(tag) = filters.tag {
-        contacts = contacts.has_where(Contact::tags, Tag::id.eq(tag));
-    }
+    let column = match sort.as_str() {
+        "status" => col("contacts.subscribed"),
+        "created" => col("contacts.created_at"),
+        _ => col("contacts.updated_at"),
+    };
+    let (column, tie_breaker) = if direction == "asc" {
+        (column.asc(), Contact::id.asc())
+    } else {
+        (column.desc(), Contact::id.desc())
+    };
 
-    let contacts = contacts
-        .order_by(Contact::id.desc())
-        .paginate(25)
+    let contacts = filters
+        .apply(company.id)
+        .with((Contact::contact_lists, Contact::tags, Contact::custom_attributes))
+        .order_by(column)
+        .order_by(tie_breaker)
+        .paginate(per_page)
         .await?
         .with_query_string();
-
-    let lists = company.contact_lists().order_by(ContactList::name).get().await?;
-    let tags = company.tags().order_by(Tag::name).get().await?;
+    let total = company.contacts().count().await?;
+    let templates = company
+        .message_templates()
+        .filter(MessageTemplate::is_approved())
+        .order_by(MessageTemplate::name)
+        .get()
+        .await?;
 
     Ok(inertia::render(
         "Contacts/Index",
-        props! { contacts, lists, tags, search => filters.search, list => filters.list, tag => filters.tag },
-    ))
-}
-
-pub async fn create(company: Company) -> laravel::Result<Page> {
-    let lists = company.contact_lists().order_by(ContactList::name).get().await?;
-    let tags = company.tags().order_by(Tag::name).get().await?;
-
-    Ok(inertia::render(
-        "Contacts/Form",
         props! {
-            contact => None::<Contact>,
-            list_ids => Vec::<i64>::new(),
-            tag_ids => Vec::<i64>::new(),
-            lists,
-            tags,
+            contacts,
+            total,
+            templates,
+            lists => lists_in(company.id).await?,
+            tags => tags_in(company.id).await?,
+            attribute_names => ContactAttribute::names_for(company.id).await?,
+            filters => props! {
+                search => filters.search.unwrap_or_default(),
+                list => filters.list,
+                tags => filters.tags,
+                subscribed => filters.subscribed,
+                saved => filters.saved,
+                sort,
+                direction,
+                per_page,
+            },
         },
     ))
 }
 
 pub async fn store(company: Company, Valid(input): Valid<ContactForm>) -> laravel::Result<Redirect> {
     let phone = unique_phone(&company, &input.phone, None).await?;
+    let picture_path = match &input.picture {
+        Some(picture) => Some(picture.store("contact-pictures").disk("public").await?),
+        None => None,
+    };
 
     let contact = create!(Contact {
         company: &company,
+        name: Contact::full_name(&input.first_name, input.last_name.as_deref()),
         phone: &phone,
+        picture_path,
         ..&input
     })
     .await?;
-    contact.contact_lists().sync(&input.list_ids).await?;
-    contact.tags().sync(&input.tag_ids).await?;
+    sync_details(&contact, &input).await?;
 
     inertia::flash("success", "Contact added.")?;
 
@@ -100,14 +185,19 @@ pub async fn store(company: Company, Valid(input): Valid<ContactForm>) -> larave
 }
 
 pub async fn edit(company: Company, contact: Contact) -> laravel::Result<Page> {
-    let list_ids = contact.contact_lists().get().await?.keys();
-    let tag_ids = contact.tags().get().await?.keys();
-    let lists = company.contact_lists().order_by(ContactList::name).get().await?;
-    let tags = company.tags().order_by(Tag::name).get().await?;
+    let contact = Contact::query()
+        .with((Contact::contact_lists, Contact::tags, Contact::custom_attributes))
+        .find_or_fail(contact.id)
+        .await?;
 
     Ok(inertia::render(
-        "Contacts/Form",
-        props! { contact, list_ids, tag_ids, lists, tags },
+        "Contacts/Edit",
+        props! {
+            contact,
+            lists => lists_in(company.id).await?,
+            tags => tags_in(company.id).await?,
+            attribute_names => ContactAttribute::names_for(company.id).await?,
+        },
     ))
 }
 
@@ -117,14 +207,27 @@ pub async fn update(
     Valid(input): Valid<ContactForm>,
 ) -> laravel::Result<Redirect> {
     let phone = unique_phone(&company, &input.phone, Some(contact.id)).await?;
+    let old_picture = contact.picture_path.clone();
+    let picture_path = match &input.picture {
+        Some(picture) => Some(picture.store("contact-pictures").disk("public").await?),
+        None if input.remove_picture => None,
+        None => old_picture.clone(),
+    };
 
     update!(contact {
+        name: Contact::full_name(&input.first_name, input.last_name.as_deref()),
         phone: &phone,
+        picture_path: &picture_path,
+        saved: true,
+        updated_at: laravel::now(),
         ..&input
     })
     .await?;
-    contact.contact_lists().sync(&input.list_ids).await?;
-    contact.tags().sync(&input.tag_ids).await?;
+    sync_details(&contact, &input).await?;
+
+    if let Some(old_picture) = old_picture.filter(|path| picture_path.as_ref() != Some(path)) {
+        storage::disk("public")?.delete(&old_picture).await?;
+    }
 
     inertia::flash("success", "Contact updated.")?;
 
@@ -132,11 +235,58 @@ pub async fn update(
 }
 
 pub async fn destroy(company: Company, contact: Contact) -> laravel::Result<Redirect> {
+    let picture_path = contact.picture_path.clone();
     contact.delete().await?;
+
+    if let Some(picture) = picture_path {
+        storage::disk("public")?.delete(&picture).await?;
+    }
 
     inertia::flash("success", "Contact deleted.")?;
 
     Ok(redirect!(index, &company))
+}
+
+async fn sync_details(contact: &Contact, input: &ContactForm) -> laravel::Result<()> {
+    let mut list_ids = input.list_ids.clone();
+    if list_ids.is_empty() {
+        list_ids.push(ContactList::default_for(contact.company_id).await?.id);
+    }
+
+    contact.contact_lists().sync(&list_ids).await?;
+    contact.tags().sync(&input.tag_ids).await?;
+
+    contact.custom_attributes().delete().await?;
+    for attribute in &input.attributes {
+        ContactAttribute::update_or_create(
+            ContactAttribute::contact_id.eq(contact.id) & ContactAttribute::name.eq(&attribute.name),
+            create!(ContactAttribute {
+                value: &attribute.value,
+                ..
+            }),
+        )
+        .await?;
+    }
+
+    Ok(())
+}
+
+pub(super) async fn lists_in(company_id: i64) -> laravel::Result<Vec<ContactList>> {
+    ContactList::query()
+        .filter(ContactList::company_id.eq(company_id))
+        .with_count(ContactList::contacts)
+        .order_by(ContactList::name)
+        .get()
+        .await
+}
+
+pub(super) async fn tags_in(company_id: i64) -> laravel::Result<Vec<Tag>> {
+    Tag::query()
+        .filter(Tag::company_id.eq(company_id))
+        .with_count(Tag::contacts)
+        .order_by(Tag::name)
+        .get()
+        .await
 }
 
 async fn unique_phone(company: &Company, phone: &str, ignore: Option<i64>) -> laravel::Result<String> {

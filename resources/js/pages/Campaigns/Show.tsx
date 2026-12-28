@@ -9,6 +9,7 @@ import {
     type Message,
     type MessageStatus,
     type MessageTemplate,
+    type SmartSegment,
     formatDate,
     renderBody,
 } from '@/types';
@@ -17,14 +18,15 @@ interface Props {
     campaign: Campaign;
     template: MessageTemplate;
     lists: ContactList[];
+    segments: SmartSegment[];
     counts: Record<Exclude<MessageStatus, 'received'>, number>;
     messages: Message[];
 }
 
-export default function Show({ campaign, template, lists, counts, messages }: Props) {
+export default function Show({ campaign, template, lists, segments, counts, messages }: Props) {
     const { company, path } = useCompany();
     const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-    const listNames = lists.map((list) => list.name).join(', ');
+    const listNames = [...lists, ...segments].map((audience) => audience.name).join(', ');
 
     function launch() {
         if (confirm('Send this broadcast now? Messages go out immediately and can’t be recalled.')) {

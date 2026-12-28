@@ -1,20 +1,12 @@
 use app::jobs::SendMessage;
 use app::models::{
     Campaign, Company, Contact, ContactList, Direction, Message, MessageStatus, MessageTemplate, Role, User,
+    WhatsAppAccount,
 };
 use laravel::http::client;
 use laravel::model::create;
 use laravel::queue;
 use laravel::testing::prelude::*;
-
-fn app_with_whatsapp() -> Application {
-    app::testing::configure()
-        .with_envs([
-            ("WHATSAPP_ACCESS_TOKEN", "test-token"),
-            ("WHATSAPP_PHONE_NUMBER_ID", "1001"),
-        ])
-        .create()
-}
 
 #[laravel::test]
 async fn broadcasts_need_an_approved_template(app: Application) -> laravel::Result<()> {
@@ -137,9 +129,11 @@ async fn a_broadcast_cannot_be_sent_twice(app: Application) -> laravel::Result<(
     Ok(())
 }
 
-#[laravel::test(app = app_with_whatsapp)]
+#[laravel::test]
 async fn the_send_job_delivers_a_broadcast_template_with_its_values(app: Application) -> laravel::Result<()> {
     let company = Company::factory().create().await?;
+    create!(WhatsAppAccount::factory() { company: &company, phone_number_id: "1001", business_account_id: "2002" })
+        .await?;
     let http = client::fake()
         .with(
             "graph.facebook.com/*/1001/messages",
@@ -186,9 +180,11 @@ async fn the_send_job_delivers_a_broadcast_template_with_its_values(app: Applica
     Ok(())
 }
 
-#[laravel::test(app = app_with_whatsapp)]
+#[laravel::test]
 async fn the_send_job_records_the_error_on_its_last_attempt(app: Application) -> laravel::Result<()> {
     let company = Company::factory().create().await?;
+    create!(WhatsAppAccount::factory() { company: &company, phone_number_id: "1001", business_account_id: "2002" })
+        .await?;
     let _http = client::fake().with(
         "graph.facebook.com/*",
         client::response()

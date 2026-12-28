@@ -6,7 +6,8 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{
-    AutoReply, Campaign, Contact, ContactList, Conversation, Message, MessageTemplate, Tag, User, WhatsAppAccount,
+    AutoReply, Campaign, Contact, ContactImport, ContactList, Conversation, Message, MessageTemplate, SmartSegment,
+    Tag, User, WhatsAppAccount,
 };
 
 /// First URL segments the app uses itself, so no company may take them as its slug.
@@ -66,6 +67,10 @@ pub struct Company {
     #[has_many]
     pub contact_lists: HasMany<ContactList>,
     #[has_many]
+    pub contact_imports: HasMany<ContactImport>,
+    #[has_many]
+    pub smart_segments: HasMany<SmartSegment>,
+    #[has_many]
     pub tags: HasMany<Tag>,
     #[has_many]
     pub message_templates: HasMany<MessageTemplate>,
@@ -80,11 +85,6 @@ pub struct Company {
 }
 
 impl Company {
-    /// The company that owns the WhatsApp number configured in the environment...
-    pub async fn primary() -> laravel::Result<Company> {
-        Company::query().order_by(Company::id).first_or_fail().await
-    }
-
     pub fn is_reserved_slug(slug: &str) -> bool {
         RESERVED_SLUGS.contains(&slug)
     }
@@ -111,6 +111,10 @@ impl CompanyPolicy {
 
     pub async fn manage(user: &User, company: &Company) -> laravel::Result<bool> {
         Ok(user.role_in(company).await?.is_some_and(Role::can_manage))
+    }
+
+    pub async fn connect_whatsapp(user: &User, company: &Company) -> laravel::Result<bool> {
+        Ok(user.role_in(company).await? == Some(Role::Owner))
     }
 }
 

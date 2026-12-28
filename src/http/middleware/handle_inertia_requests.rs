@@ -2,18 +2,13 @@ use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::config::services::WhatsApp;
-use crate::models::{Company, CompanyStatus, Conversation, ConversationStatus, User};
+use crate::models::{Company, CompanyStatus, Conversation, ConversationStatus, Role, User};
 
 pub struct HandleInertiaRequests;
 
 impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
         let user: Option<User> = request.user().await?;
-        let whatsapp = laravel::config().section::<WhatsApp>().clone();
-        let is_configured = [&whatsapp.access_token, &whatsapp.phone_number_id]
-            .iter()
-            .all(|value| value.as_deref().is_some_and(|value| !value.is_empty()));
 
         let companies = match &user {
             Some(user) => {
@@ -45,6 +40,11 @@ impl inertia::Middleware for HandleInertiaRequests {
             None => 0,
         };
 
+        let whatsapp_connected = match current {
+            Some(company) => company.whatsapp_account().exists().await?,
+            None => false,
+        };
+
         Ok(props! {
             name => laravel::config().app.name.clone(),
             auth => json!({ "user": user }),
@@ -52,12 +52,13 @@ impl inertia::Middleware for HandleInertiaRequests {
                 "name": company.name,
                 "slug": company.slug,
                 "can_manage": company.join.role.can_manage(),
+                "is_owner": company.join.role == Role::Owner,
             })),
             companies => companies
                 .iter()
                 .map(|company| json!({ "name": company.name, "slug": company.slug }))
                 .collect::<Vec<_>>(),
-            whatsappConfigured => is_configured,
+            whatsappConnected => whatsapp_connected,
             unreadConversations => unread_conversations,
         })
     }

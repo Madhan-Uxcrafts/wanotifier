@@ -2,7 +2,7 @@ use laravel::db::Json;
 use laravel::model::{BelongsTo, BelongsToMany, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::{Company, Contact, ContactList, Message, MessageTemplate};
+use crate::models::{Company, Contact, ContactList, Message, MessageTemplate, SmartSegment};
 
 #[model]
 pub struct Campaign {
@@ -22,6 +22,8 @@ pub struct Campaign {
     pub message_template: BelongsTo<MessageTemplate>,
     #[belongs_to_many]
     pub contact_lists: BelongsToMany<ContactList>,
+    #[belongs_to_many]
+    pub smart_segments: BelongsToMany<SmartSegment>,
     #[has_many]
     pub messages: HasMany<Message>,
 }

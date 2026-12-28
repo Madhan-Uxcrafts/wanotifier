@@ -1,20 +1,12 @@
 use app::jobs::SendMessage;
 use app::models::{
     Company, Contact, Conversation, ConversationStatus, Direction, Message, MessageStatus, MessageTemplate, Role, User,
+    WhatsAppAccount,
 };
 use laravel::http::client;
 use laravel::model::create;
 use laravel::queue;
 use laravel::testing::prelude::*;
-
-fn app_with_whatsapp() -> Application {
-    app::testing::configure()
-        .with_envs([
-            ("WHATSAPP_ACCESS_TOKEN", "test-token"),
-            ("WHATSAPP_PHONE_NUMBER_ID", "1001"),
-        ])
-        .create()
-}
 
 #[laravel::test]
 async fn the_inbox_lists_open_conversations_by_default(app: Application) -> laravel::Result<()> {
@@ -212,9 +204,11 @@ async fn any_contact_can_be_messaged_from_the_contacts_page(app: Application) ->
     Ok(())
 }
 
-#[laravel::test(app = app_with_whatsapp)]
+#[laravel::test]
 async fn the_send_job_sends_replies_as_plain_text(app: Application) -> laravel::Result<()> {
     let company = Company::factory().create().await?;
+    create!(WhatsAppAccount::factory() { company: &company, phone_number_id: "1001", business_account_id: "2002" })
+        .await?;
     let http = client::fake()
         .with(
             "graph.facebook.com/*/1001/messages",

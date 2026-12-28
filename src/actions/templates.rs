@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use laravel::db::Json;
 use laravel::model::{create, update};
 
-use crate::models::{ButtonKind, Company, MessageTemplate, TemplateButton, TemplateCategory, TemplateStatus};
+use crate::models::{
+    ButtonKind, Company, MessageTemplate, TemplateButton, TemplateCategory, TemplateStatus, WhatsAppAccount,
+};
 use crate::services::whatsapp::{self, RemoteTemplate};
 
 #[derive(Debug, Default)]
@@ -16,7 +18,8 @@ pub struct SyncSummary {
 /// Brings templates made or approved in Meta's own tools into the app, matched by name.
 pub async fn sync(company: &Company) -> laravel::Result<SyncSummary> {
     let mut by_name: BTreeMap<String, Vec<RemoteTemplate>> = BTreeMap::new();
-    for template in whatsapp::list_templates().await? {
+    let account = WhatsAppAccount::of(company.id).await?;
+    for template in whatsapp::list_templates(&account).await? {
         by_name.entry(template.name.clone()).or_default().push(template);
     }
 

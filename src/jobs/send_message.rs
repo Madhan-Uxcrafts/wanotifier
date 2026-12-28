@@ -1,7 +1,7 @@
 use laravel::model::update;
 use laravel::queue::{Attempt, Queueable, job};
 
-use crate::models::{Contact, Direction, Message, MessageStatus, MessageTemplate};
+use crate::models::{Contact, Direction, Message, MessageStatus, MessageTemplate, WhatsAppAccount};
 use crate::services::whatsapp;
 
 const TRIES: u32 = 3;
@@ -22,15 +22,7 @@ impl SendMessage {
 
         let contact = Contact::find_or_fail(message.contact_id).await?;
 
-        let sent = match message.message_template_id {
-            Some(template_id) => {
-                let template = MessageTemplate::find_or_fail(template_id).await?;
-                whatsapp::send_template(&contact.phone, &template, &message.template_params).await
-            }
-            None => whatsapp::send_text(&contact.phone, &message.body).await,
-        };
-
-        match sent {
+        match deliver(&message, &contact).await {
             Ok(wa_message_id) => {
                 update!(message {
                     status: MessageStatus::Sent,
@@ -50,5 +42,17 @@ impl SendMessage {
         }
 
         Ok(())
+    }
+}
+
+async fn deliver(message: &Message, contact: &Contact) -> laravel::Result<String> {
+    let account = WhatsAppAccount::of(message.company_id).await?;
+
+    match message.message_template_id {
+        Some(template_id) => {
+            let template = MessageTemplate::find_or_fail(template_id).await?;
+            whatsapp::send_template(&account, &contact.phone, &template, &message.template_params).await
+        }
+        None => whatsapp::send_text(&account, &contact.phone, &message.body).await,
     }
 }

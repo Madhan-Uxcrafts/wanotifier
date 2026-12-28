@@ -3,7 +3,7 @@ use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::models::{Campaign, Company, ContactList, Message, MessageStatus, MessageTemplate};
+use crate::models::{Campaign, Company, ContactList, Message, MessageStatus, MessageTemplate, SmartSegment};
 
 #[laravel::input(fills = Campaign)]
 #[validate(authenticated)]
@@ -16,8 +16,13 @@ pub struct CampaignForm {
     #[validate(max_items(20), each(required, max_length(1024)))]
     body_params: Vec<String>,
     #[fill(skip)]
-    #[validate(bail, min_items(1), max_items(50), each(exists(ContactList::id, filter = ContactList::company_id.eq(route::<Company>()))))]
+    #[serde(default)]
+    #[validate(bail, max_items(50), each(exists(ContactList::id, filter = ContactList::company_id.eq(route::<Company>()))))]
     contact_list_ids: Vec<i64>,
+    #[fill(skip)]
+    #[serde(default)]
+    #[validate(bail, max_items(50), each(exists(SmartSegment::id, filter = SmartSegment::company_id.eq(route::<Company>()))))]
+    smart_segment_ids: Vec<i64>,
 }
 
 pub async fn index(company: Company) -> laravel::Result<Page> {
@@ -46,7 +51,12 @@ pub async fn create(company: Company) -> laravel::Result<Page> {
         .get()
         .await?;
 
-    Ok(inertia::render("Campaigns/Create", props! { templates, lists }))
+    let segments = company.smart_segments().order_by(SmartSegment::name).get().await?;
+
+    Ok(inertia::render(
+        "Campaigns/Create",
+        props! { templates, lists, segments },
+    ))
 }
 
 pub async fn store(company: Company, Valid(input): Valid<CampaignForm>) -> laravel::Result<Redirect> {
@@ -60,12 +70,17 @@ pub async fn store(company: Company, Valid(input): Valid<CampaignForm>) -> larav
         invalid!(body_params => format!("This template needs {} variable values.", template.variable_count()));
     }
 
+    if input.contact_list_ids.is_empty() && input.smart_segment_ids.is_empty() {
+        invalid!(contact_list_ids => "Choose at least one list or smart segment.");
+    }
+
     let campaign = create!(Campaign {
         company: &company,
         ..&input
     })
     .await?;
     campaign.contact_lists().sync(&input.contact_list_ids).await?;
+    campaign.smart_segments().sync(&input.smart_segment_ids).await?;
 
     inertia::flash("success", "Broadcast saved. Review it, then send it.")?;
 
@@ -75,6 +90,7 @@ pub async fn store(company: Company, Valid(input): Valid<CampaignForm>) -> larav
 pub async fn show(campaign: Campaign) -> laravel::Result<Page> {
     let template = MessageTemplate::find_or_fail(campaign.message_template_id).await?;
     let lists = campaign.contact_lists().get().await?;
+    let segments = campaign.smart_segments().get().await?;
 
     let mut counts = serde_json::Map::new();
     for status in [
@@ -101,7 +117,7 @@ pub async fn show(campaign: Campaign) -> laravel::Result<Page> {
 
     Ok(inertia::render(
         "Campaigns/Show",
-        props! { campaign, template, lists, counts, messages },
+        props! { campaign, template, lists, segments, counts, messages },
     ))
 }
 

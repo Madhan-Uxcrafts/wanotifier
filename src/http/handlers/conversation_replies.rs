@@ -28,13 +28,7 @@ pub async fn store(
 
     match input.message_template_id {
         Some(template_id) => {
-            let template = MessageTemplate::find_or_fail(template_id).await?;
-            if template.status != TemplateStatus::Approved {
-                invalid!(message_template_id => "Only templates approved by Meta can be sent.");
-            }
-            if input.body_params.len() != template.variable_count() {
-                invalid!(body_params => "Fill in every variable in the template.");
-            }
+            let template = approved_template(contact.company_id, template_id, &input.body_params).await?;
 
             inbox::send_template(&contact, &template, input.body_params, &user).await?;
         }
@@ -54,4 +48,22 @@ pub async fn store(
     conversation.record_outbound().await?;
 
     Ok(redirect!(conversations::show, &company, &conversation))
+}
+
+pub(super) async fn approved_template(company_id: i64, id: i64, params: &[String]) -> laravel::Result<MessageTemplate> {
+    let template = MessageTemplate::first_where(
+        MessageTemplate::company_id.eq(company_id)
+            & MessageTemplate::id.eq(id)
+            & MessageTemplate::status.eq(TemplateStatus::Approved),
+    )
+    .await?;
+
+    let Some(template) = template else {
+        invalid!(message_template_id => "Only templates approved by Meta can be sent.");
+    };
+    if params.len() != template.variable_count() {
+        invalid!(body_params => "Fill in every variable in the template.");
+    }
+
+    Ok(template)
 }

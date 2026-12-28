@@ -2,6 +2,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 
+use crate::http::handlers::contacts::lists_in;
 use crate::models::{Company, ContactList};
 
 #[laravel::input(fills = ContactList)]
@@ -19,12 +20,7 @@ pub struct EditContactList {
 }
 
 pub async fn index(company: Company) -> laravel::Result<Page> {
-    let lists = company
-        .contact_lists()
-        .with_count(ContactList::contacts)
-        .order_by(ContactList::name)
-        .get()
-        .await?;
+    let lists = lists_in(company.id).await?;
 
     Ok(inertia::render("ContactLists/Index", props! { lists }))
 }
@@ -38,7 +34,7 @@ pub async fn store(company: Company, Valid(input): Valid<NewContactList>) -> lar
 
     inertia::flash("success", "List created.")?;
 
-    Ok(redirect!(index, &company))
+    Ok(Redirect::back())
 }
 
 pub async fn update(
@@ -54,6 +50,11 @@ pub async fn update(
 }
 
 pub async fn destroy(company: Company, list: ContactList) -> laravel::Result<Redirect> {
+    if list.is_default {
+        inertia::flash("error", "The default list can't be deleted.")?;
+        return Ok(redirect!(index, &company));
+    }
+
     list.delete().await?;
 
     inertia::flash("success", "List deleted. Its contacts were kept.")?;

@@ -28,3 +28,15 @@ pub async fn ensure_company_manager(
 
     Ok(next.run(request).await)
 }
+
+#[middleware]
+pub async fn ensure_company_owner(
+    user: Authenticated<User>,
+    company: Company,
+    request: Request,
+    next: Next,
+) -> laravel::Result<Response> {
+    user.authorize(CompanyPolicy::connect_whatsapp, &company).await?;
+
+    Ok(next.run(request).await)
+}

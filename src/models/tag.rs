@@ -1,4 +1,4 @@
-use laravel::model::{BelongsTo, BelongsToMany, Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, BelongsToMany, Faker, IntoCreate, ModelList, create, factory, model};
 use laravel::time::Timestamp;
 
 use crate::models::{Company, Contact};
@@ -18,6 +18,17 @@ pub struct Tag {
     pub company: BelongsTo<Company>,
     #[belongs_to_many]
     pub contacts: BelongsToMany<Contact>,
+}
+
+impl Tag {
+    pub async fn ids_in(company_id: i64, ids: &[i64]) -> laravel::Result<Vec<i64>> {
+        let tags = Tag::query()
+            .filter(Tag::company_id.eq(company_id) & Tag::id.is_in(ids))
+            .get()
+            .await?;
+
+        Ok(tags.keys())
+    }
 }
 
 #[factory(Tag)]

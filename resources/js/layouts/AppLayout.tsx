@@ -8,11 +8,14 @@ const navigation = [
     { uri: '', label: 'Dashboard' },
     { uri: '/conversations', label: 'Inbox' },
     { uri: '/contacts', label: 'Contacts' },
-    { uri: '/contact-lists', label: 'Lists' },
-    { uri: '/tags', label: 'Tags' },
+    { uri: '/contact-lists', label: 'Lists', nested: true },
+    { uri: '/tags', label: 'Tags', nested: true },
+    { uri: '/smart-segments', label: 'Smart segments', nested: true },
+    { uri: '/contact-imports', label: 'Import / Export', nested: true, managersOnly: true },
     { uri: '/message-templates', label: 'Templates' },
     { uri: '/campaigns', label: 'Broadcasts' },
     { uri: '/auto-replies', label: 'Auto-replies' },
+    { uri: '/whatsapp-account/edit', label: 'WhatsApp', ownersOnly: true },
 ];
 
 export default function AppLayout({
@@ -26,7 +29,7 @@ export default function AppLayout({
 }) {
     const page = usePage<SharedProps>();
     const { company, path } = useCompany();
-    const { auth, companies, name, whatsappConfigured, unreadConversations } = page.props;
+    const { auth, companies, name, whatsappConnected, unreadConversations } = page.props;
     const { success, error } = page.flash;
     const current = page.url.split('?')[0];
 
@@ -66,21 +69,24 @@ export default function AppLayout({
                 </div>
 
                 <nav className="flex gap-1 overflow-x-auto px-3 lg:flex-col">
-                    {navigation.map((item) => (
-                        <Link
-                            key={item.uri}
-                            href={path(item.uri)}
-                            prefetch
-                            className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap ${isActive(item.uri) ? 'bg-slate-800 text-white' : 'hover:bg-slate-800/60 hover:text-white'}`}
-                        >
-                            {item.label}
-                            {item.uri === '/conversations' && unreadConversations > 0 && (
-                                <span className="rounded-full bg-emerald-500 px-1.5 text-xs font-semibold text-white tabular-nums">
-                                    {unreadConversations}
-                                </span>
-                            )}
-                        </Link>
-                    ))}
+                    {navigation
+                        .filter((item) => company.can_manage || !item.managersOnly)
+                        .filter((item) => company.is_owner || !item.ownersOnly)
+                        .map((item) => (
+                            <Link
+                                key={item.uri}
+                                href={path(item.uri)}
+                                prefetch
+                                className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap ${item.nested ? 'lg:ml-4 lg:py-1.5' : ''} ${isActive(item.uri) ? 'bg-slate-800 text-white' : 'hover:bg-slate-800/60 hover:text-white'}`}
+                            >
+                                {item.label}
+                                {item.uri === '/conversations' && unreadConversations > 0 && (
+                                    <span className="rounded-full bg-emerald-500 px-1.5 text-xs font-semibold text-white tabular-nums">
+                                        {unreadConversations}
+                                    </span>
+                                )}
+                            </Link>
+                        ))}
                 </nav>
 
                 {auth.user && (
@@ -100,10 +106,16 @@ export default function AppLayout({
             </aside>
 
             <main className="min-w-0 flex-1">
-                {!whatsappConfigured && (
+                {!whatsappConnected && (
                     <div className="border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-sm text-amber-900">
-                        WhatsApp isn't connected yet. Add your Cloud API credentials (<code>WHATSAPP_ACCESS_TOKEN</code>
-                        , <code>WHATSAPP_PHONE_NUMBER_ID</code>) to the server's environment before sending.
+                        WhatsApp isn't connected yet, so messages can't be sent.{' '}
+                        {company.is_owner ? (
+                            <Link href={path('/whatsapp-account/edit')} className="font-medium underline">
+                                Connect WhatsApp
+                            </Link>
+                        ) : (
+                            'Ask an owner of this company to connect it.'
+                        )}
                     </div>
                 )}
 

@@ -1,4 +1,5 @@
 import { Link } from '@inertiajs/react';
+import { useEffect, useRef } from 'react';
 import type {
     ButtonHTMLAttributes,
     InputHTMLAttributes,
@@ -102,6 +103,93 @@ export function Card({ title, actions, children }: { title?: string; actions?: R
     );
 }
 
+export function Dialog({
+    title,
+    onClose,
+    wide = false,
+    children,
+}: {
+    title: string;
+    onClose: () => void;
+    wide?: boolean;
+    children: ReactNode;
+}) {
+    const dialog = useRef<HTMLDialogElement>(null);
+
+    useEffect(() => {
+        const element = dialog.current;
+        element?.showModal();
+
+        return () => element?.close();
+    }, []);
+
+    return (
+        <dialog
+            ref={dialog}
+            aria-label={title}
+            onCancel={(event) => {
+                event.preventDefault();
+                onClose();
+            }}
+            className={`m-auto w-full rounded-xl bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-900/50 ${wide ? 'max-w-3xl' : 'max-w-xl'}`}
+        >
+            <header className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                <h2 className="font-semibold">{title}</h2>
+                <button
+                    type="button"
+                    aria-label="Close"
+                    onClick={onClose}
+                    className="rounded-md px-2 text-xl leading-none text-slate-500 hover:bg-slate-100"
+                >
+                    ×
+                </button>
+            </header>
+            <div className="p-5">{children}</div>
+        </dialog>
+    );
+}
+
+export function SortButton({
+    label,
+    direction,
+    onClick,
+}: {
+    label: string;
+    direction: 'asc' | 'desc' | null;
+    onClick: () => void;
+}) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className="inline-flex items-center gap-1 uppercase hover:text-slate-900"
+        >
+            {label}
+            <span aria-hidden className={direction ? 'text-emerald-600' : 'text-slate-300'}>
+                {direction === 'asc' ? '↑' : direction === 'desc' ? '↓' : '⇅'}
+            </span>
+        </button>
+    );
+}
+
+export function PageSize({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+    return (
+        <label className="flex items-center gap-2 text-sm text-slate-500">
+            Show
+            <select
+                value={value}
+                onChange={(event) => onChange(Number(event.target.value))}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1"
+            >
+                {[10, 25, 50, 100, 250].map((size) => (
+                    <option key={size}>{size}</option>
+                ))}
+            </select>
+            entries
+        </label>
+    );
+}
+
 const statusStyles: Record<
     | TemplateStatus
     | MessageStatus
@@ -111,7 +199,9 @@ const statusStyles: Record<
     | 'sending'
     | 'not sent'
     | 'active'
-    | 'paused',
+    | 'paused'
+    | 'processing'
+    | 'completed',
     string
 > = {
     draft: 'bg-slate-100 text-slate-700',
@@ -132,6 +222,8 @@ const statusStyles: Record<
     closed: 'bg-slate-100 text-slate-600',
     active: 'bg-emerald-100 text-emerald-800',
     paused: 'bg-slate-100 text-slate-600',
+    processing: 'bg-sky-100 text-sky-800',
+    completed: 'bg-emerald-100 text-emerald-800',
 };
 
 export function Badge({ status }: { status: keyof typeof statusStyles }) {

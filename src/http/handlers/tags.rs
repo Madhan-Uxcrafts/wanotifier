@@ -2,6 +2,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 
+use crate::http::handlers::contacts::tags_in;
 use crate::models::{Company, TAG_COLORS, Tag};
 
 #[laravel::input(fills = Tag)]
@@ -23,12 +24,7 @@ pub struct EditTag {
 }
 
 pub async fn index(company: Company) -> laravel::Result<Page> {
-    let tags = company
-        .tags()
-        .with_count(Tag::contacts)
-        .order_by(Tag::name)
-        .get()
-        .await?;
+    let tags = tags_in(company.id).await?;
 
     Ok(inertia::render("Tags/Index", props! { tags, colors => TAG_COLORS }))
 }
@@ -42,7 +38,7 @@ pub async fn store(company: Company, Valid(input): Valid<NewTag>) -> laravel::Re
 
     inertia::flash("success", "Tag created.")?;
 
-    Ok(redirect!(index, &company))
+    Ok(Redirect::back())
 }
 
 pub async fn update(company: Company, mut tag: Tag, Valid(input): Valid<EditTag>) -> laravel::Result<Redirect> {

@@ -1,18 +1,21 @@
-use laravel::db::Json;
-use laravel::model::{ModelList, create, update};
+use laravel::db::{self, Json};
+use laravel::model::{ModelList, Relation, create, update};
 
 use crate::jobs::SendMessage;
-use crate::models::{Campaign, Contact, ContactList, Direction, Message, MessageStatus, MessageTemplate};
+use crate::models::{Campaign, Contact, ContactList, Direction, Message, MessageStatus, MessageTemplate, SmartSegment};
 
-/// Queues one message for every subscribed contact in the campaign's lists, and returns how many were queued.
+/// Queues one message for every subscribed contact in the campaign's lists and segments, and returns how many were queued.
 pub async fn launch(mut campaign: Campaign) -> laravel::Result<usize> {
     let template = MessageTemplate::find_or_fail(campaign.message_template_id).await?;
     let list_ids = campaign.contact_lists().get().await?.keys();
+    let segments = campaign.smart_segments().get().await?;
+    let recipients = Contact::contact_lists.exists_where(ContactList::id.is_in(list_ids))
+        | db::any(segments.iter().map(|segment| SmartSegment::matches(&segment.filters)));
 
     let contacts = Contact::query()
         .filter(Contact::company_id.eq(campaign.company_id))
         .filter(Contact::is_subscribed())
-        .has_where(Contact::contact_lists, ContactList::id.is_in(list_ids))
+        .filter(recipients)
         .order_by(Contact::id)
         .get()
         .await?;

@@ -1,17 +1,7 @@
-use app::models::{Company, MessageTemplate, Role, TemplateStatus, User};
+use app::models::{Company, MessageTemplate, Role, TemplateStatus, User, WhatsAppAccount};
 use laravel::http::{Method, client};
 use laravel::model::create;
 use laravel::testing::prelude::*;
-
-fn app_with_whatsapp() -> Application {
-    app::testing::configure()
-        .with_envs([
-            ("WHATSAPP_ACCESS_TOKEN", "test-token"),
-            ("WHATSAPP_PHONE_NUMBER_ID", "1001"),
-            ("WHATSAPP_BUSINESS_ACCOUNT_ID", "2002"),
-        ])
-        .create()
-}
 
 #[laravel::test]
 async fn new_templates_are_saved_as_drafts(app: Application) -> laravel::Result<()> {
@@ -55,9 +45,11 @@ async fn template_names_must_follow_metas_rules(app: Application) -> laravel::Re
     Ok(())
 }
 
-#[laravel::test(app = app_with_whatsapp)]
+#[laravel::test]
 async fn drafts_can_be_submitted_to_meta(app: Application) -> laravel::Result<()> {
     let company = Company::factory().create().await?;
+    create!(WhatsAppAccount::factory() { company: &company, phone_number_id: "1001", business_account_id: "2002" })
+        .await?;
     let http = client::fake()
         .with(
             "graph.facebook.com/*/2002/message_templates",
@@ -90,9 +82,11 @@ async fn drafts_can_be_submitted_to_meta(app: Application) -> laravel::Result<()
     Ok(())
 }
 
-#[laravel::test(app = app_with_whatsapp)]
+#[laravel::test]
 async fn a_rejected_submission_keeps_the_draft(app: Application) -> laravel::Result<()> {
     let company = Company::factory().create().await?;
+    create!(WhatsAppAccount::factory() { company: &company, phone_number_id: "1001", business_account_id: "2002" })
+        .await?;
     let _http = client::fake().with(
         "graph.facebook.com/*",
         client::response()
@@ -135,9 +129,11 @@ async fn approved_templates_cannot_be_edited(app: Application) -> laravel::Resul
     Ok(())
 }
 
-#[laravel::test(app = app_with_whatsapp)]
+#[laravel::test]
 async fn templates_made_in_meta_can_be_synced(app: Application) -> laravel::Result<()> {
     let company = Company::factory().create().await?;
+    create!(WhatsAppAccount::factory() { company: &company, phone_number_id: "1001", business_account_id: "2002" })
+        .await?;
     let _http = client::fake()
         .with(
             "graph.facebook.com/*/2002/message_templates*",

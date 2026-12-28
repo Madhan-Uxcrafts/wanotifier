@@ -11,6 +11,7 @@ name = "app"
 
 [dependencies]
 laravel-rust = { version = "0.5", features = ["database-sqlite", "redis", "sqs"] }
+csv = "1.4"
 hex = "0.4"
 hmac = "0.13"
 mimalloc = "0.1"
