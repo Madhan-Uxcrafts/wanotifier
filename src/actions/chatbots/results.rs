@@ -131,7 +131,7 @@ pub async fn problems(chatbot: &Chatbot) -> laravel::Result<Vec<Problem>> {
             at: message.updated_at,
         })
     }));
-    problems.sort_by(|a, b| b.at.cmp(&a.at));
+    problems.sort_by_key(|problem| std::cmp::Reverse(problem.at));
     problems.truncate(usize::try_from(RECENT_ERRORS)?);
 
     Ok(problems)

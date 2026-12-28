@@ -177,5 +177,5 @@ fn exact<T: DeserializeOwned>(request: &Request) -> laravel::Result<T> {
         return Err(laravel::abort(413));
     }
 
-    serde_json::from_slice(&body).map_err(|_| laravel::abort(422))
+    serde_json::from_slice(body).map_err(|_| laravel::abort(422))
 }
