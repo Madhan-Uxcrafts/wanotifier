@@ -44,6 +44,9 @@ impl Contact {
     /// How many digits an international number may have, which also fits the `phone` column...
     pub const PHONE_DIGITS: RangeInclusive<usize> = 7..=20;
 
+    /// What `personalize` can fill in for any contact. Custom attributes come on top of these.
+    pub const DETAILS: [&str; 4] = ["name", "first_name", "last_name", "phone"];
+
     pub fn is_subscribed() -> Condition {
         Contact::subscribed.eq(true)
     }
@@ -66,10 +69,98 @@ impl Contact {
         format!("{first_name} {last_name}").trim().to_owned()
     }
 
+    /// Fills in each `{detail}` of the text with the contact's own: `name`, `first_name`, `last_name`, `phone` or a
+    /// custom attribute. In `{city|your city}`, contacts without a city get the words after the bar.
+    /// Load `custom_attributes` first.
+    pub fn personalize(&self, text: &str) -> String {
+        placeholders(text)
+            .map(|part| match part {
+                Part::Text(text) => text.to_owned(),
+                Part::Detail { name, fallback } => self
+                    .detail(name)
+                    .unwrap_or_else(|| fallback.unwrap_or_default().to_owned()),
+            })
+            .collect()
+    }
+
+    /// The first detail that the text uses without a fallback and this contact doesn't have.
+    pub fn missing_detail<'a>(&self, text: &'a str) -> Option<&'a str> {
+        required_details(text).find(|name| self.detail(name).is_none())
+    }
+
+    /// The first detail that the text uses without a fallback and no contact of the company has, such as a misspelt one.
+    pub async fn unknown_detail(company_id: i64, text: &str) -> laravel::Result<Option<&str>> {
+        let attributes = ContactAttribute::names_for(company_id).await?;
+
+        Ok(required_details(text)
+            .find(|name| !Contact::DETAILS.contains(name) && !attributes.iter().any(|attribute| attribute == name)))
+    }
+
+    fn detail(&self, name: &str) -> Option<String> {
+        let value = match name {
+            "name" => Some(self.name.as_str()),
+            "first_name" => Some(self.first_name()),
+            "last_name" => self.last_name.as_deref(),
+            "phone" => Some(self.phone.as_str()),
+            _ => self
+                .custom_attributes
+                .iter()
+                .find(|attribute| attribute.name == name)
+                .map(|attribute| attribute.value.as_str()),
+        };
+
+        // WhatsApp rejects template values with line breaks, tabs or long runs of spaces...
+        value
+            .map(|value| value.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|value| !value.is_empty())
+    }
+
     /// WhatsApp identifies people by their number in international format without the plus sign or separators...
     pub fn normalize_phone(phone: &str) -> String {
         phone.chars().filter(char::is_ascii_digit).collect()
     }
+}
+
+enum Part<'a> {
+    Text(&'a str),
+    Detail { name: &'a str, fallback: Option<&'a str> },
+}
+
+fn placeholders(mut text: &str) -> impl Iterator<Item = Part<'_>> {
+    std::iter::from_fn(move || {
+        if text.is_empty() {
+            return None;
+        }
+
+        if let Some((inside, rest)) = text.strip_prefix('{').and_then(|text| text.split_once('}')) {
+            let (name, fallback) = match inside.split_once('|') {
+                Some((name, fallback)) => (name, Some(fallback)),
+                None => (inside, None),
+            };
+            if ContactAttribute::is_valid_name(name) {
+                text = rest;
+                return Some(Part::Detail { name, fallback });
+            }
+        }
+
+        // Braces around anything else are ordinary text...
+        let end = text
+            .char_indices()
+            .skip(1)
+            .find(|(_, c)| *c == '{')
+            .map_or(text.len(), |(at, _)| at);
+        let (plain, rest) = text.split_at(end);
+        text = rest;
+
+        Some(Part::Text(plain))
+    })
+}
+
+fn required_details(text: &str) -> impl Iterator<Item = &str> {
+    placeholders(text).filter_map(|part| match part {
+        Part::Detail { name, fallback: None } => Some(name),
+        _ => None,
+    })
 }
 
 #[factory(Contact)]

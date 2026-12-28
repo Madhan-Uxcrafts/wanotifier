@@ -1,7 +1,8 @@
 import { Link, router, useForm, usePage, usePoll } from '@inertiajs/react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
-import { Badge, Button, Card, Field, Input, MessagePreview, Select, TagPill, Textarea } from '@/components/ui';
+import { VariableInput } from '@/components/VariableInput';
+import { Badge, Button, Card, Field, MessagePreview, Select, TagPill, Textarea } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
 import {
@@ -255,6 +256,7 @@ function TextReply({ conversationId, enabled }: { conversationId: number; enable
 
 function TemplateReply({ conversationId, templates }: { conversationId: number; templates: MessageTemplate[] }) {
     const { path } = useCompany();
+    const { attribute_names } = usePage<{ attribute_names: string[] }>().props;
     const { data, setData, post, processing, errors, reset } = useForm({
         message_template_id: null as number | null,
         body_params: [] as string[],
@@ -292,19 +294,18 @@ function TemplateReply({ conversationId, templates }: { conversationId: number; 
                     </Select>
                 </Field>
                 {data.body_params.map((value, index) => (
-                    <Field key={index} label={`Variable {{${index + 1}}}`}>
-                        <Input
-                            value={value}
-                            onChange={(event) =>
-                                setData(
-                                    'body_params',
-                                    data.body_params.map((item, position) =>
-                                        position === index ? event.target.value : item,
-                                    ),
-                                )
-                            }
-                        />
-                    </Field>
+                    <VariableInput
+                        key={index}
+                        label={`Variable {{${index + 1}}}`}
+                        attributes={attribute_names}
+                        value={value}
+                        onChange={(changed) =>
+                            setData(
+                                'body_params',
+                                data.body_params.map((item, position) => (position === index ? changed : item)),
+                            )
+                        }
+                    />
                 ))}
                 {errors.body_params && <p className="text-xs text-rose-600">{errors.body_params}</p>}
                 <Button type="submit" disabled={processing || !template}>
