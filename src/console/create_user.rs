@@ -3,6 +3,7 @@ use laravel::db;
 use laravel::model::{create, joined};
 use laravel::prelude::*;
 
+use crate::console::choose_password;
 use crate::models::{Company, Membership, Role, User};
 
 /// Create a login for a team member.
@@ -60,17 +61,7 @@ pub async fn create_user(
         return Ok(());
     }
 
-    let password = console
-        .password("Choose a password")
-        .required(true)
-        .validate(|password: &String| {
-            if password.len() >= 8 {
-                Ok(())
-            } else {
-                Err("Use at least eight characters.")
-            }
-        })
-        .await?;
+    let password = choose_password(console).await?;
 
     let company = db::transaction(async |_| {
         let (company, role) = match existing {
