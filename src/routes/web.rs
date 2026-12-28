@@ -9,9 +9,9 @@ use crate::http::handlers::{
     campaign_schedules, campaigns, company_settings, contact_bulk_actions, contact_exports, contact_imports,
     contact_lists, contact_template_messages, contacts, conversation_replies, conversations, dashboard,
     email_verifications, home, integrations, invitation_acceptances, invitations, invited_accounts, media_files,
-    members, message_templates, password_reset_links, password_resets, quick_replies, registrations, sessions,
-    smart_segment_previews, smart_segments, tags, template_submissions, template_syncs, trigger_tokens, triggers,
-    webhook_delivery_retries, webhooks, whatsapp_account,
+    members, message_prices, message_templates, password_reset_links, password_resets, quick_replies, registrations,
+    report_exports, reports, sessions, smart_segment_previews, smart_segments, tags, template_submissions,
+    template_syncs, trigger_tokens, triggers, webhook_delivery_retries, webhooks, whatsapp_account,
 };
 use crate::http::middleware::{
     ensure_company_manager, ensure_company_member, ensure_company_owner, ensure_super_admin,
@@ -144,6 +144,12 @@ fn manager_routes(route: &mut Router) {
         "/webhooks/{webhook}/deliveries/{webhook_delivery}/retry",
         webhook_delivery_retries::store,
     );
+
+    route.get("/reports", reports::index);
+    route.get("/reports/prices", message_prices::edit);
+    route.put("/reports/prices", message_prices::update);
+    route.get("/reports/{report}", reports::show);
+    route.get("/reports/{report}/{table}/export", report_exports::show);
 
     resource!(company_settings::{edit, update}).single();
 

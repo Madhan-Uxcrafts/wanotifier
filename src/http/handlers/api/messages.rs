@@ -8,7 +8,7 @@ use crate::actions::inbox::{self, MissingDetail};
 use crate::actions::sending_limits::LimitReached;
 use crate::actions::templates;
 use crate::http::resources::MessageResource;
-use crate::models::{ApiKey, Contact, Conversation, Message, MessageTemplate, WhatsAppAccount};
+use crate::models::{ApiKey, Contact, Conversation, Message, MessageSource, MessageTemplate, WhatsAppAccount};
 
 /// Holds either `text` or `template`.
 #[laravel::input]
@@ -75,7 +75,7 @@ async fn send_text(company_id: i64, phone: &str, text: &str) -> laravel::Result<
         invalid!(text => "This contact hasn't written in the last 24 hours, so WhatsApp only allows a template.");
     };
 
-    let message = inbox::send_text(&contact, text, None).await?;
+    let message = inbox::send_text(&contact, text, MessageSource::Api).await?;
     conversation.record_outbound().await?;
 
     Ok(message)
@@ -111,7 +111,14 @@ async fn send_template(company_id: i64, phone: String, input: TemplateInput) -> 
         invalid!(to => "This contact is unsubscribed.");
     }
 
-    match Box::pin(inbox::send_template(&contact, &template, input.variables, None)).await {
+    match Box::pin(inbox::send_template(
+        &contact,
+        &template,
+        input.variables,
+        MessageSource::Api,
+    ))
+    .await
+    {
         Err(error) if error.is::<MissingDetail>() => invalid!("template.variables" => error.to_string()),
         Err(error) if error.is::<LimitReached>() => laravel::abort!(429, "{error}"),
         result => result,

@@ -18,6 +18,7 @@ const navigation = [
     { uri: '/auto-replies', label: 'Auto-replies' },
     { uri: '/quick-replies', label: 'Quick replies' },
     { uri: '/triggers', label: 'Triggered messages', managersOnly: true },
+    { uri: '/reports', label: 'Reports', managersOnly: true },
     { uri: '/integrations', label: 'Integrations', managersOnly: true },
     { uri: '/webhooks', label: 'Webhooks', nested: true, managersOnly: true },
     { uri: '/members', label: 'Team', managersOnly: true },

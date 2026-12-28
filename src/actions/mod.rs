@@ -10,6 +10,8 @@ pub mod invitations;
 pub mod logs;
 pub mod media;
 pub mod outgoing_webhooks;
+pub mod replies;
+pub mod reports;
 pub mod sending_limits;
 pub mod templates;
 pub mod triggers;

@@ -8,7 +8,7 @@ use crate::http::handlers::contact_exports::inert;
 use crate::models::{Campaign, Company, Message};
 
 /// Excel reads a file as UTF-8 only when it starts with this...
-const BYTE_ORDER_MARK: &[u8] = "\u{feff}".as_bytes();
+pub(super) const BYTE_ORDER_MARK: &[u8] = "\u{feff}".as_bytes();
 
 pub async fn show(
     company: Company,

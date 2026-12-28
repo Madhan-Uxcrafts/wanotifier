@@ -1,6 +1,7 @@
 mod admin_action;
 mod api_key;
 mod auto_reply;
+mod button_press;
 mod campaign;
 mod company;
 mod contact;
@@ -12,6 +13,7 @@ mod invitation;
 mod media_file;
 mod message;
 mod message_content;
+mod message_price;
 mod message_template;
 mod quick_reply;
 mod smart_segment;
@@ -25,6 +27,7 @@ mod whatsapp_account;
 pub use admin_action::{AdminAction, AdminActionKind};
 pub use api_key::ApiKey;
 pub use auto_reply::{AutoReply, AutoReplyFactory, AutoReplyRun, MatchType};
+pub use button_press::ButtonPress;
 pub use campaign::{Campaign, CampaignFactory};
 pub use company::{Company, CompanyFactory, CompanyPolicy, CompanyStatus, Membership, Role};
 pub use contact::{Contact, ContactFactory};
@@ -34,8 +37,9 @@ pub use contact_list::{ContactList, ContactListFactory};
 pub use conversation::{Conversation, ConversationFactory, ConversationStatus};
 pub use invitation::Invitation;
 pub use media_file::{MediaFile, MediaFileFactory, MediaKind};
-pub use message::{Direction, Message, MessageStatus, PastFailure};
+pub use message::{Direction, Message, MessageSource, MessageStatus, PastFailure};
 pub use message_content::{ContactCard, ListRow, ListSection, MessageContent, ReceivedContent, ReplyButton};
+pub use message_price::MessagePrice;
 pub use message_template::{
     ButtonKind, MessageTemplate, MessageTemplateFactory, TemplateButton, TemplateCategory, TemplateStatus,
     TemplateValues,
