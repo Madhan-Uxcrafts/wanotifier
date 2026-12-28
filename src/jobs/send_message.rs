@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::queue::{Attempt, Queueable, job};
 
 use crate::actions::campaign_results::{is_temporary, record_failure, record_progress};
-use crate::actions::media;
+use crate::actions::{media, sequences};
 use crate::models::{
     Company, Contact, Direction, Message, MessageContent, MessageStatus, MessageTemplate, WhatsAppAccount,
 };
@@ -89,8 +89,11 @@ async fn reason_to_skip(message: &Message, contact: &Contact) -> laravel::Result
         ));
     }
 
-    if message.trigger_request_id.is_some() && !contact.subscribed {
+    if (message.trigger_request_id.is_some() || message.sequence_step_id.is_some()) && !contact.subscribed {
         return Ok(Some("This contact opted out before the message reached them."));
+    }
+    if message.sequence_step_id.is_some() && Box::pin(sequences::has_left(message)).await? {
+        return Ok(Some("This contact left the sequence before the message reached them."));
     }
 
     let company = Company::find_or_fail(message.company_id).await?;

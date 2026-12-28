@@ -4,7 +4,7 @@ use laravel::db::Condition;
 use laravel::model::{BelongsTo, BelongsToMany, Faker, HasMany, HasOne, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::{Company, ContactAttribute, ContactList, Conversation, Message, Tag};
+use crate::models::{Company, ContactAttribute, ContactList, Conversation, Message, SequenceEnrollment, Tag};
 
 #[model]
 pub struct Contact {
@@ -36,6 +36,8 @@ pub struct Contact {
     pub conversation: HasOne<Option<Conversation>>,
     #[has_many]
     pub messages: HasMany<Message>,
+    #[has_many]
+    pub sequence_enrollments: HasMany<SequenceEnrollment>,
     #[has_one(latest_of_many)]
     pub latest_message: HasOne<Option<Message>>,
 }

@@ -14,6 +14,7 @@ mod message;
 mod message_content;
 mod message_template;
 mod quick_reply;
+mod sequence;
 mod smart_segment;
 mod tag;
 mod template_send;
@@ -41,6 +42,10 @@ pub use message_template::{
     TemplateValues,
 };
 pub use quick_reply::{QuickReply, QuickReplyFactory};
+pub use sequence::{
+    EnrollmentStatus, RuleJoin, Sequence, SequenceEnrollment, SequenceFactory, SequenceRules, SequenceStep,
+    SequenceStepFactory, StopReason, WaitUnit,
+};
 pub use smart_segment::{SegmentCondition, SegmentField, SegmentGroup, SegmentOperator, SmartSegment};
 pub use tag::{TAG_COLORS, Tag, TagFactory};
 pub use template_send::TemplateSend;

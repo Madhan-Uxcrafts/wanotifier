@@ -71,6 +71,10 @@ impl ContactResource {
         Ok(resources)
     }
 
+    pub fn is_subscribed(&self) -> bool {
+        self.status == "subscribed"
+    }
+
     /// Whether anything besides the time of the last change is different.
     pub fn differs_from(&self, other: &ContactResource) -> bool {
         let other = ContactResource {

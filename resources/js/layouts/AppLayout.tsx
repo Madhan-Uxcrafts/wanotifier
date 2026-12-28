@@ -15,6 +15,7 @@ const navigation = [
     { uri: '/contact-imports', label: 'Import / Export', nested: true, managersOnly: true },
     { uri: '/message-templates', label: 'Templates' },
     { uri: '/campaigns', label: 'Broadcasts' },
+    { uri: '/sequences', label: 'Sequences' },
     { uri: '/auto-replies', label: 'Auto-replies' },
     { uri: '/quick-replies', label: 'Quick replies' },
     { uri: '/triggers', label: 'Triggered messages', managersOnly: true },

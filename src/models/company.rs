@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::{
     ApiKey, AutoReply, Campaign, Contact, ContactImport, ContactList, Conversation, Invitation, MediaFile, Message,
-    MessageTemplate, QuickReply, SmartSegment, Tag, Trigger, User, Webhook, WhatsAppAccount,
+    MessageTemplate, QuickReply, Sequence, SmartSegment, Tag, Trigger, User, Webhook, WhatsAppAccount,
 };
 
 /// First URL segments the app uses itself, so no company may take them as its slug.
@@ -71,6 +71,8 @@ pub struct Company {
     pub timezone: String,
     /// When the last message of its broadcasts is due, so the next broadcast starts after it.
     pub broadcasting_until: Option<Timestamp>,
+    /// The same for the messages of its sequences, which don't wait for a long broadcast to end.
+    pub sequencing_until: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -110,6 +112,8 @@ pub struct Company {
     pub quick_replies: HasMany<QuickReply>,
     #[has_many]
     pub media_files: HasMany<MediaFile>,
+    #[has_many]
+    pub sequences: HasMany<Sequence>,
 }
 
 impl Company {

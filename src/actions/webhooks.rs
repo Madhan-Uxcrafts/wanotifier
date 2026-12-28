@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use crate::actions::inbox::MissingDetail;
 use crate::actions::sending_limits::LimitReached;
-use crate::actions::{campaign_results, inbox, outgoing_webhooks, templates};
+use crate::actions::{campaign_results, inbox, outgoing_webhooks, sequences, templates};
 use crate::jobs::DownloadMedia;
 use crate::models::{
     AutoReply, AutoReplyRun, Company, Contact, ContactCard, Conversation, Direction, MediaKind, Message, MessageStatus,
@@ -359,6 +359,7 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
     .await?;
 
     Conversation::record_inbound(&contact).await?;
+    Box::pin(sequences::contact_replied(&contact)).await?;
 
     if matches!(message.received, Some(ReceivedContent::Media { .. })) {
         DownloadMedia { message }.dispatch().await?;
