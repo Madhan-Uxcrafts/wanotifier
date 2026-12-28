@@ -16,6 +16,7 @@ const navigation = [
     { uri: '/message-templates', label: 'Templates' },
     { uri: '/campaigns', label: 'Broadcasts' },
     { uri: '/auto-replies', label: 'Auto-replies' },
+    { uri: '/chatbots', label: 'Chatbots', managersOnly: true },
     { uri: '/quick-replies', label: 'Quick replies' },
     { uri: '/triggers', label: 'Triggered messages', managersOnly: true },
     { uri: '/integrations', label: 'Integrations', managersOnly: true },

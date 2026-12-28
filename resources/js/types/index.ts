@@ -97,6 +97,7 @@ export interface Message {
     received: ReceivedContent | null;
     template_header_media_id: number | null;
     campaign_id: number | null;
+    chatbot_session_id: number | null;
     status: MessageStatus;
     error: string | null;
     attempts: number;
@@ -200,6 +201,7 @@ export interface Conversation {
     unread: boolean;
     last_message_at: string;
     last_inbound_at: string | null;
+    bots_paused_at: string | null;
     contact?: Contact;
     assigned_user?: User | null;
 }
