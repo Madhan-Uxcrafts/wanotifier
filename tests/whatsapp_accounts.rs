@@ -199,7 +199,7 @@ async fn each_company_sends_with_its_own_number_and_token(app: Application) -> l
         let sent = Message::find_or_fail(message.id).await?;
         assert_eq!(sent.wa_message_id, Some(format!("wamid.{number}")));
         http.assert_sent(|request| {
-            request.url().to_string().contains(&format!("/{number}/messages"))
+            request.url() == format!("https://graph.facebook.com/v27.0/{number}/messages")
                 && request.has_header("authorization", &format!("Bearer {token}"))
         });
     }
