@@ -7,6 +7,7 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 
 use crate::actions::assignments::{self, Assignee, CannotAssign};
+use crate::actions::chatbots;
 use crate::http::handlers::contacts::{lists_in, tags_in};
 use crate::jobs::MarkAsRead;
 use crate::models::{
@@ -269,14 +270,14 @@ pub async fn show(
     let teams = company.teams().order_by(Team::name).get().await?;
     let users = company.users().query().order_by(User::name).get().await?;
     let can_send_text = conversation.can_send_text();
+    let answering_bot = chatbots::answering(contact.id).await?;
 
     Ok(inertia::render(
         "Inbox/Show",
         props! {
-            conversation, contact, tags, messages, assignments, media, templates, quick_replies, users, teams,
-            can_send_text,
-            attribute_names => ContactAttribute::names_for(company.id).await?,
-        },
+        answering_bot, assignments, can_send_text, contact, conversation, media, messages, quick_replies, tags, teams, templates, users,
+                attribute_names => ContactAttribute::names_for(company.id).await?,
+            },
     ))
 }
 

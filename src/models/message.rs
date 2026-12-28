@@ -5,7 +5,8 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{
-    Campaign, Company, Contact, MessageContent, MessageTemplate, ReceivedContent, SequenceStep, TriggerRequest, User,
+    Campaign, ChatbotSession, Company, Contact, MessageContent, MessageTemplate, ReceivedContent, SequenceStep,
+    TriggerRequest, User,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
@@ -88,6 +89,8 @@ pub struct Message {
     pub message_template_id: Option<i64>,
     pub trigger_request_id: Option<i64>,
     pub sequence_step_id: Option<i64>,
+    /// The chatbot conversation it was sent in, if a chatbot sent it.
+    pub chatbot_session_id: Option<i64>,
     #[default]
     pub template_params: Json<Vec<String>>,
     pub template_header_media_id: Option<i64>,
@@ -148,6 +151,8 @@ pub struct Message {
     pub trigger_request: BelongsTo<Option<TriggerRequest>>,
     #[belongs_to]
     pub sequence_step: BelongsTo<Option<SequenceStep>>,
+    #[belongs_to]
+    pub chatbot_session: BelongsTo<Option<ChatbotSession>>,
     #[belongs_to]
     pub user: BelongsTo<Option<User>>,
 }

@@ -4,6 +4,8 @@ mod auto_reply;
 mod automation;
 mod button_press;
 mod campaign;
+mod chatbot;
+pub mod chatbot_flow;
 mod company;
 mod contact;
 mod contact_attribute;
@@ -36,6 +38,11 @@ pub use auto_reply::{AutoReply, AutoReplyFactory, AutoReplyRun, MatchType};
 pub use automation::{Automation, AutomationKind, AutomationRun};
 pub use button_press::ButtonPress;
 pub use campaign::{Campaign, CampaignFactory};
+pub use chatbot::{Answer, Chatbot, ChatbotFactory, ChatbotSession, ChatbotVersion, ChatbotVisit, SessionStatus};
+pub use chatbot_flow::{
+    AnswerKind, CallMethod, Comparison, Field, Flow, FlowTrigger, Output, Person, Position, Rule, SavedField, Step,
+    StepAction, TriggerOn, WordMatch,
+};
 pub use company::{ChatAccess, Company, CompanyFactory, CompanyPolicy, CompanyStatus, Membership, Role};
 pub use contact::{Contact, ContactFactory};
 pub use contact_attribute::ContactAttribute;

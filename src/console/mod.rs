@@ -7,7 +7,7 @@ use laravel::console::Console;
 use laravel::schedule::{self, Schedule};
 
 use crate::actions::{
-    automations, campaign_retries, campaign_summaries, campaigns, logs, sequence_sending, unread_notices,
+    automations, campaign_retries, campaign_summaries, campaigns, chatbots, logs, sequence_sending, unread_notices,
 };
 
 #[schedule::tasks]
@@ -34,6 +34,22 @@ fn schedule(schedule: &mut Schedule) {
         .name("run-sequences")
         .every_minute()
         .on_one_runner();
+    schedule
+        .call(run_chatbots)
+        .name("run-chatbots")
+        .every_minute()
+        .on_one_runner();
+}
+
+/// Moves on the bot conversations whose pause or question has ended. It may run twice at once, or late, as well.
+pub async fn run_chatbots() -> laravel::Result<()> {
+    for step in [chatbots::wake_due().await, chatbots::send_forgotten().await] {
+        if let Err(error) = step {
+            laravel::report(error);
+        }
+    }
+
+    Ok(())
 }
 
 /// Starts scheduled broadcasts, retries failed messages and sends summaries. Each step checks the database for what is

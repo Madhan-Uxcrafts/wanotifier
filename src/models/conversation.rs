@@ -42,6 +42,8 @@ pub struct Conversation {
     pub read_at: Option<Timestamp>,
     /// Since when a contact who started or reopened the chat has been waiting for a first answer from a person.
     pub waiting_since: Option<Timestamp>,
+    /// Since when no chatbot answers here, because a person on the team does.
+    pub bots_paused_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

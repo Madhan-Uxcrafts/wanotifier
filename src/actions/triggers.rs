@@ -382,7 +382,7 @@ fn single_line(value: &str) -> String {
     words.join(" ").chars().take(MAX_VALUE).collect()
 }
 
-fn find_text(value: &Value, path: Option<&str>) -> Option<String> {
+pub(crate) fn find_text(value: &Value, path: Option<&str>) -> Option<String> {
     text(value_at(value, path.filter(|path| !path.is_empty())?)?)
 }
 

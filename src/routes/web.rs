@@ -6,13 +6,14 @@ use laravel::routing::resource;
 
 use crate::http::handlers::{
     admin, api_docs, api_keys, auto_replies, automation_activations, automations, campaign_audiences, campaign_exports,
-    campaign_launches, campaign_schedules, campaigns, chat_notifications, company_settings, contact_bulk_actions,
-    contact_exports, contact_imports, contact_lists, contact_template_messages, contacts, conversation_replies,
-    conversations, dashboard, email_verifications, home, inbox_settings, integrations, invitation_acceptances,
-    invitations, invited_accounts, media_files, members, message_prices, message_templates, password_reset_links,
-    password_resets, quick_replies, registrations, report_exports, reports, sequence_activations, sequence_enrollments,
-    sequences, sessions, smart_segment_previews, smart_segments, tags, team_performance, teams, template_submissions,
-    template_syncs, trigger_tokens, triggers, webhook_delivery_retries, webhooks, whatsapp_account,
+    campaign_launches, campaign_schedules, campaigns, chat_notifications, chatbots, company_settings,
+    contact_bulk_actions, contact_exports, contact_imports, contact_lists, contact_template_messages, contacts,
+    conversation_replies, conversation_takeovers, conversations, dashboard, email_verifications, home, inbox_settings,
+    integrations, invitation_acceptances, invitations, invited_accounts, media_files, members, message_prices,
+    message_templates, password_reset_links, password_resets, quick_replies, registrations, report_exports, reports,
+    sequence_activations, sequence_enrollments, sequences, sessions, smart_segment_previews, smart_segments, tags,
+    team_performance, teams, template_submissions, template_syncs, trigger_tokens, triggers, webhook_delivery_retries,
+    webhooks, whatsapp_account,
 };
 use crate::http::middleware::{
     ensure_company_manager, ensure_company_member, ensure_company_owner, ensure_super_admin,
@@ -80,6 +81,11 @@ pub fn routes(route: &mut Router) {
 
             resource!(conversations);
             route.post("/conversations/{conversation}/replies", conversation_replies::store);
+            route.post("/conversations/{conversation}/takeover", conversation_takeovers::store);
+            route.delete(
+                "/conversations/{conversation}/takeover",
+                conversation_takeovers::destroy,
+            );
 
             route.post("/contacts/bulk-actions", contact_bulk_actions::store);
             route.post(
@@ -140,6 +146,7 @@ fn manager_routes(route: &mut Router) {
     route.post("/automations/{automation}/activation", automation_activations::store);
     route.delete("/automations/{automation}/activation", automation_activations::destroy);
     resource!(quick_replies::{store, update, destroy});
+    chatbot_routes(route);
 
     resource!(sequences::{create, store, edit, update, destroy});
     route.post("/sequences/{sequence}/activation", sequence_activations::store);
@@ -179,4 +186,23 @@ fn manager_routes(route: &mut Router) {
         .post("/invitations", invitations::store)
         .middleware(Throttle::per_minute(10).and(Limit::per_day(100)).bucket("invitations"));
     route.delete("/invitations/{invitation}", invitations::destroy);
+}
+
+fn chatbot_routes(route: &mut Router) {
+    route.post("/chatbots/match", chatbots::matches::store);
+    route.middleware(LimitUploads::megabytes(1)).group(|route| {
+        route.post("/chatbots/import", chatbots::imports::store);
+    });
+    resource!(chatbots::{index, store, show, edit, update, destroy});
+    route.put("/chatbots/{chatbot}/draft", chatbots::drafts::update);
+    route.post("/chatbots/{chatbot}/publication", chatbots::publications::store);
+    route.post("/chatbots/{chatbot}/activation", chatbots::activations::store);
+    route.delete("/chatbots/{chatbot}/activation", chatbots::activations::destroy);
+    route.post("/chatbots/{chatbot}/copy", chatbots::copies::store);
+    route.get("/chatbots/{chatbot}/export", chatbots::exports::show);
+    route.post("/chatbots/{chatbot}/rehearsal", chatbots::rehearsals::store);
+    route.get(
+        "/chatbots/{chatbot}/sessions/{chatbot_session}",
+        chatbots::sessions::show,
+    );
 }

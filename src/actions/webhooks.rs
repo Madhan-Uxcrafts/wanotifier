@@ -7,7 +7,7 @@ use crate::actions::automations::{self, Command};
 use crate::actions::inbox::MissingDetail;
 use crate::actions::reports::prices::calling_code;
 use crate::actions::sending_limits::LimitReached;
-use crate::actions::{campaign_results, inbox, outgoing_webhooks, sequences, templates};
+use crate::actions::{campaign_results, chatbots, inbox, outgoing_webhooks, sequences, templates};
 use crate::jobs::DownloadMedia;
 use crate::models::{
     AutoReply, AutoReplyRun, Company, Contact, ContactCard, Direction, MediaKind, Message, MessageStatus,
@@ -288,7 +288,13 @@ pub async fn record(account: &WhatsAppAccount, notification: Notification) -> la
                 }
 
                 for incoming in &value.messages {
-                    Box::pin(record_incoming(account.company_id, incoming, &value.contacts)).await?;
+                    // One transaction, so that a message is never saved without the chatbot that answers it...
+                    let phone = Contact::normalize_phone(&incoming.from);
+                    Box::pin(db::transaction_with_attempts(3, async |_| {
+                        chatbots::hold_conversation(account.company_id, &phone).await?;
+                        Box::pin(record_incoming(account.company_id, incoming, &value.contacts)).await
+                    }))
+                    .await?;
                 }
             }
             Change::MessageTemplateStatusUpdate(value) => record_template_status(account.company_id, value).await?,
@@ -434,7 +440,10 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
     }
 
     let mut answered = match automations::follow_command(&mut contact, &message, words.as_deref()).await? {
-        Command::OptOut => return Ok(()),
+        Command::OptOut => {
+            chatbots::opted_out(&contact).await?;
+            return Ok(());
+        }
         Command::OptIn { confirmed } => confirmed,
         Command::None => false,
     };
@@ -443,7 +452,10 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
         return Ok(());
     }
 
-    if let Some(words) = &words {
+    let answered_by_bot = Box::pin(chatbots::receive(&contact, &message, words.as_deref())).await?;
+    answered |= answered_by_bot;
+
+    if let Some(words) = words.as_ref().filter(|_| !answered_by_bot) {
         let auto_replies = AutoReply::query()
             .filter(AutoReply::company_id.eq(company_id))
             .filter(AutoReply::is_active())

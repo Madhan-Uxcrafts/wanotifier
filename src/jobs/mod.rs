@@ -1,3 +1,4 @@
+mod advance_chatbot;
 mod deliver_webhook;
 mod download_media;
 mod enroll_matching;
@@ -7,6 +8,7 @@ mod queue_broadcast;
 mod queue_triggered;
 mod send_message;
 
+pub use advance_chatbot::AdvanceChatbot;
 pub use deliver_webhook::DeliverWebhook;
 pub use download_media::DownloadMedia;
 pub use enroll_matching::EnrollMatching;
