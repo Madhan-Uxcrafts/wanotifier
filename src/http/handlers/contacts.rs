@@ -1,4 +1,4 @@
-use laravel::db::{Builder, col};
+use laravel::db::{Builder, Condition, col};
 use laravel::http::UploadedFile;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
@@ -39,8 +39,8 @@ pub struct ContactForm {
     first_name: String,
     #[validate(max_length(120))]
     last_name: Option<String>,
-    #[validate(required, regex(r"\A\+?[0-9][0-9 ()-]{6,24}\z"))]
-    phone: String,
+    #[validate(regex(r"\A\+?[0-9][0-9 ()-]{6,24}\z"))]
+    phone: Option<String>,
     #[transform(lowercase)]
     #[validate(email, max_length(255))]
     email: Option<String>,
@@ -79,7 +79,8 @@ impl ContactFilters {
         let mut contacts = Contact::query().filter(Contact::company_id.eq(company_id));
 
         if let Some(search) = &self.search {
-            let mut matches = Contact::name.contains(search) | Contact::email.contains(search);
+            let mut matches =
+                Contact::name.contains(search) | Contact::email.contains(search) | username_contains(search);
             // "Batch 2" is not a phone number, and bulk actions change everyone who matches...
             let digits = Contact::normalize_phone(search);
             if digits.len() >= 3 && search.chars().all(|c| c.is_ascii_digit() || " +()-.".contains(c)) {
@@ -165,7 +166,7 @@ pub async fn index(
 }
 
 pub async fn store(company: Company, Valid(input): Valid<ContactForm>) -> laravel::Result<Redirect> {
-    let phone = unique_phone(&company, &input.phone, None).await?;
+    let phone = unique_phone(&company, input.phone.as_deref(), None).await?;
     let picture_path = match &input.picture {
         Some(picture) => Some(picture.store("contact-pictures").disk("public").await?),
         None => None,
@@ -209,7 +210,7 @@ pub async fn update(
     mut contact: Contact,
     Valid(input): Valid<ContactForm>,
 ) -> laravel::Result<Redirect> {
-    let phone = unique_phone(&company, &input.phone, Some(contact.id)).await?;
+    let phone = unique_phone(&company, input.phone.as_deref(), Some(&contact)).await?;
     let old_picture = contact.picture_path.clone();
     let picture_path = match &input.picture {
         Some(picture) => Some(picture.store("contact-pictures").disk("public").await?),
@@ -278,6 +279,14 @@ async fn sync_details(contact: &Contact, input: &ContactForm) -> laravel::Result
     Ok(())
 }
 
+/// Usernames are shown with an @ in front, so people search for them that way too.
+pub(super) fn username_contains(search: &str) -> Condition {
+    Contact::username.contains(match search.strip_prefix('@') {
+        None | Some("") => search,
+        Some(username) => username,
+    })
+}
+
 pub(super) async fn lists_in(company_id: i64) -> laravel::Result<Vec<ContactList>> {
     ContactList::query()
         .filter(ContactList::company_id.eq(company_id))
@@ -296,20 +305,28 @@ pub(super) async fn tags_in(company_id: i64) -> laravel::Result<Vec<Tag>> {
         .await
 }
 
-async fn unique_phone(company: &Company, phone: &str, ignore: Option<i64>) -> laravel::Result<String> {
-    let phone = Contact::normalize_phone(phone);
+/// Only someone who wrote without a number can be without one.
+async fn unique_phone(
+    company: &Company,
+    phone: Option<&str>,
+    contact: Option<&Contact>,
+) -> laravel::Result<Option<String>> {
+    let phone = Contact::normalize_phone(phone.unwrap_or_default());
+    if phone.is_empty() && contact.is_some_and(|contact| contact.wa_user_id.is_some()) {
+        return Ok(None);
+    }
     if !Contact::PHONE_DIGITS.contains(&phone.len()) {
         invalid!(phone => "Enter the full number, with 7 to 20 digits.");
     }
 
     let mut existing = company.contacts().filter(Contact::phone.eq(&phone));
-    if let Some(id) = ignore {
-        existing = existing.filter(Contact::id.ne(id));
+    if let Some(contact) = contact {
+        existing = existing.filter(Contact::id.ne(contact.id));
     }
 
     if existing.exists().await? {
         invalid!(phone => "Another contact already has this phone number.");
     }
 
-    Ok(phone)
+    Ok(Some(phone))
 }

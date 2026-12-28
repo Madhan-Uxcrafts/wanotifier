@@ -13,7 +13,11 @@ pub struct Contact {
     /// The full name, which ends with `last_name` when there is one...
     pub name: String,
     pub last_name: Option<String>,
-    pub phone: String,
+    /// `None` for people with a username who keep their number to themselves. They have a `wa_user_id` instead.
+    pub phone: Option<String>,
+    /// Meta's ID for this person, such as `IN.13491208655302741918`, once it told us. See `actions::identities`.
+    pub wa_user_id: Option<String>,
+    pub username: Option<String>,
     pub email: Option<String>,
     #[default]
     pub subscribed: bool,
@@ -100,7 +104,7 @@ impl Contact {
             "name" => Some(self.name.as_str()),
             "first_name" => Some(self.first_name()),
             "last_name" => self.last_name.as_deref(),
-            "phone" => Some(self.phone.as_str()),
+            "phone" => self.phone.as_deref(),
             _ => self
                 .custom_attributes
                 .iter()

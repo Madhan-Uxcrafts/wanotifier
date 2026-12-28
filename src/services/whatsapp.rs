@@ -9,7 +9,7 @@ use sha2::Sha256;
 use crate::actions::media::MediaError;
 use crate::config::services::WhatsApp;
 use crate::models::{
-    ButtonKind, MediaFile, MediaKind, MessageContent, MessageTemplate, TemplateButton, TemplateCategory,
+    ButtonKind, Contact, MediaFile, MediaKind, MessageContent, MessageTemplate, TemplateButton, TemplateCategory,
     WhatsAppAccount,
 };
 
@@ -32,10 +32,10 @@ pub struct UploadedMedia {
     pub name: String,
 }
 
-/// Sends an approved template to one phone number and returns WhatsApp's message ID.
+/// Sends an approved template to one contact and returns WhatsApp's message ID.
 pub async fn send_template(
     account: &WhatsAppAccount,
-    to: &str,
+    contact: &Contact,
     template: &MessageTemplate,
     header: Option<&UploadedMedia>,
     params: &[String],
@@ -43,9 +43,8 @@ pub async fn send_template(
 ) -> laravel::Result<String> {
     send(
         account,
+        contact,
         json!({
-            "messaging_product": "whatsapp",
-            "to": to,
             "type": "template",
             "template": {
                 "name": template.name,
@@ -61,16 +60,11 @@ pub async fn send_template(
 /// uploaded copy of the content's file, if it has one.
 pub async fn send_content(
     account: &WhatsAppAccount,
-    to: &str,
+    contact: &Contact,
     content: &MessageContent,
     media: Option<&UploadedMedia>,
 ) -> laravel::Result<String> {
-    let mut message = content_payload(content, media);
-    message["messaging_product"] = json!("whatsapp");
-    message["recipient_type"] = json!("individual");
-    message["to"] = json!(to);
-
-    send(account, message).await
+    send(account, contact, content_payload(content, media)).await
 }
 
 /// Tells the contact that their message, and every earlier one, was read. WhatsApp shows them blue ticks.
@@ -329,7 +323,13 @@ async fn post<T: serde::de::DeserializeOwned>(account: &WhatsAppAccount, url: &s
     decode(&client::post(url).token(&account.access_token).json(body).await?)
 }
 
-async fn send(account: &WhatsAppAccount, message: Value) -> laravel::Result<String> {
+async fn send(account: &WhatsAppAccount, contact: &Contact, mut message: Value) -> laravel::Result<String> {
+    message["messaging_product"] = json!("whatsapp");
+    message["recipient_type"] = json!("individual");
+    match &contact.phone {
+        Some(phone) => message["to"] = json!(phone),
+        None => message["recipient"] = json!(contact.wa_user_id),
+    }
     let url = format!("{}/{}/messages", graph_url(), account.phone_number_id);
 
     message_id(post(account, &url, message).await?)

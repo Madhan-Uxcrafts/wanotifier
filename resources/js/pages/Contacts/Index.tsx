@@ -1,7 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
 import { type FormEvent, useRef, useState } from 'react';
 
-import { Avatar, ContactForm } from '@/components/contacts';
+import { Avatar, ContactForm, whatsAppHandle } from '@/components/contacts';
 import { useMediaFiles } from '@/components/media';
 import { BodyVariables, HeaderAndButtonValues, TemplatePreview, startingValues } from '@/components/templates';
 import {
@@ -274,7 +274,7 @@ export default function Index({ contacts, total, lists, tags, templates, attribu
                                                             {contact.name}
                                                         </span>
                                                         <span className="block text-xs text-slate-500 tabular-nums">
-                                                            +{contact.phone}
+                                                            {whatsAppHandle(contact)}
                                                         </span>
                                                     </span>
                                                 </button>

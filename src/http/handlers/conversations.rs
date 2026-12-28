@@ -8,7 +8,7 @@ use laravel::validation::invalid;
 
 use crate::actions::assignments::{self, Assignee, CannotAssign};
 use crate::actions::chatbots;
-use crate::http::handlers::contacts::{lists_in, tags_in};
+use crate::http::handlers::contacts::{lists_in, tags_in, username_contains};
 use crate::jobs::MarkAsRead;
 use crate::models::{
     ChatAccess, Company, Contact, ContactAttribute, ContactList, Conversation, ConversationAssignment,
@@ -82,7 +82,11 @@ impl InboxFilters {
             .when(!self.search.is_empty(), |query| {
                 let contacts = Contact::query()
                     .filter(Contact::company_id.eq(company_id))
-                    .filter(Contact::name.contains(&self.search) | Contact::phone.contains(&self.search))
+                    .filter(
+                        Contact::name.contains(&self.search)
+                            | Contact::phone.contains(&self.search)
+                            | username_contains(&self.search),
+                    )
                     .select_column(Contact::id);
                 if !self.searches_messages() {
                     return query.filter(Conversation::contact_id.is_in(contacts));

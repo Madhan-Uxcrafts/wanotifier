@@ -10,6 +10,8 @@ const contact = `{
   "data": {
     "id": 42,
     "phone": "919876543210",
+    "whatsapp_user_id": "IN.13491208655302741918",
+    "username": null,
     "name": "Asha Rao",
     "first_name": "Asha",
     "last_name": "Rao",
@@ -128,6 +130,11 @@ export default function ApiDocs({ api_url }: { api_url: string }) {
 
                 <Endpoint method="GET" uri="/v1/contacts/{id}" />
                 <CodeBlock>{contact}</CodeBlock>
+                <p>
+                    People with a WhatsApp username can keep their number private. Their <code>phone</code> is null
+                    until WhatsApp shares it, and <code>whatsapp_user_id</code> tells you who they are. That ID changes
+                    when they change their number.
+                </p>
 
                 <Endpoint method="POST" uri="/v1/contacts" />
                 <p>
@@ -192,6 +199,10 @@ export default function ApiDocs({ api_url }: { api_url: string }) {
                     here.
                 </p>
                 <CodeBlock>{`{ "to": "+919876543210", "text": "Your table is ready." }`}</CodeBlock>
+                <p>
+                    To answer a contact without a phone number, put their <code>whatsapp_user_id</code> in{' '}
+                    <code>to</code>.
+                </p>
                 <p>The answer has status 202, which means that the message is waiting to go out.</p>
                 <CodeBlock>{message}</CodeBlock>
 

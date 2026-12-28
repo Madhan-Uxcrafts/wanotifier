@@ -45,7 +45,10 @@ export interface ContactAttribute {
 export interface Contact {
     id: number;
     name: string;
-    phone: string;
+    /** Null for people with a username who keep their number private. */
+    phone: string | null;
+    wa_user_id: string | null;
+    username: string | null;
     email: string | null;
     last_name: string | null;
     subscribed: boolean;

@@ -8,6 +8,7 @@ pub mod chatbots;
 pub mod companies;
 pub mod contact_imports;
 pub mod contacts;
+pub mod identities;
 pub mod inbox;
 pub mod invitations;
 pub mod logs;

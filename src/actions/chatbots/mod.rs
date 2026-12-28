@@ -14,7 +14,7 @@ pub mod transfer;
 
 pub use drafts::{Saved, publish, save_draft};
 
-use laravel::db;
+use laravel::db::{self, Condition};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -31,14 +31,15 @@ const BUSY_MINUTES: i64 = 2;
 /// How long to leave a job that was queued to do its work before queueing another.
 const QUEUED_MINUTES: i64 = 5;
 
-/// Waits until nothing else is happening in the conversation with this number, and keeps it that way until the
+/// Waits until nothing else is happening in the conversations with these contacts, and keeps it that way until the
 /// transaction ends.
-pub async fn hold_conversation(company_id: i64, phone: &str) -> laravel::Result<()> {
+pub async fn hold_conversations(company_id: i64, contacts: Condition) -> laravel::Result<()> {
     Conversation::query()
         .filter(Conversation::company_id.eq(company_id))
-        .has_where(Conversation::contact, Contact::phone.eq(phone))
+        .has_where(Conversation::contact, contacts)
+        .order_by(Conversation::id)
         .lock_for_update()
-        .first()
+        .get()
         .await?;
 
     Ok(())
@@ -387,6 +388,29 @@ async fn end(session: &mut ChatbotSession, status: SessionStatus, error: Option<
         ended_at: laravel::now(),
     })
     .await
+}
+
+/// Hands the sessions of `from` to `into`. A session that hasn't ended goes on, unless `into` has one as well.
+pub async fn move_sessions(from: &Contact, into: &Contact) -> laravel::Result<()> {
+    if let Some(mut session) = locked_session(from.id).await? {
+        if locked_session(into.id).await?.is_some() {
+            end(
+                &mut session,
+                SessionStatus::Stopped,
+                Some("The contact was merged with another one."),
+            )
+            .await?;
+        } else {
+            update!(session {
+                active_contact_id: into.id
+            })
+            .await?;
+        }
+    }
+
+    update!(ChatbotSession::query().filter(ChatbotSession::contact_id.eq(from.id)) { contact_id: into.id }).await?;
+
+    Ok(())
 }
 
 fn busy_until() -> Timestamp {

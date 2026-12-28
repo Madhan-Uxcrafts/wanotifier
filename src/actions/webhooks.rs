@@ -1,13 +1,14 @@
 use laravel::db;
-use laravel::model::{FoundOrCreated, create, update};
+use laravel::model::{create, update};
 use laravel::time::Timestamp;
 use serde::Deserialize;
 
 use crate::actions::automations::{self, Command};
+use crate::actions::identities::Identity;
 use crate::actions::inbox::MissingDetail;
 use crate::actions::reports::prices::calling_code;
 use crate::actions::sending_limits::LimitReached;
-use crate::actions::{campaign_results, chatbots, inbox, outgoing_webhooks, sequences, templates};
+use crate::actions::{campaign_results, chatbots, identities, inbox, sequences, templates};
 use crate::jobs::DownloadMedia;
 use crate::models::{
     AutoReply, AutoReplyRun, Company, Contact, ContactCard, Direction, MediaKind, Message, MessageStatus,
@@ -59,19 +60,23 @@ pub struct Metadata {
 
 #[derive(Debug, Deserialize)]
 pub struct Profile {
-    pub wa_id: String,
+    pub wa_id: Option<String>,
+    pub user_id: Option<String>,
     pub profile: Option<ProfileName>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct ProfileName {
-    pub name: String,
+    pub name: Option<String>,
+    pub username: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct Incoming {
     pub id: String,
-    pub from: String,
+    /// Missing when the contact has a username and Meta keeps their number private.
+    pub from: Option<String>,
+    pub from_user_id: Option<String>,
     #[serde(rename = "type")]
     pub kind: String,
     pub text: Option<Text>,
@@ -85,6 +90,15 @@ pub struct Incoming {
     pub location: Option<IncomingLocation>,
     #[serde(default)]
     pub contacts: Vec<IncomingContact>,
+    pub system: Option<IdentityChange>,
+}
+
+/// Someone changed their number, which also gives them another user ID.
+#[derive(Debug, Deserialize)]
+pub struct IdentityChange {
+    pub wa_id: Option<String>,
+    pub user_id: Option<String>,
+    pub previous_user_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -148,6 +162,10 @@ pub struct IncomingEmail {
 }
 
 impl Incoming {
+    fn sender(&self) -> Option<Identity> {
+        Identity::new(self.from.as_deref(), self.from_user_id.as_deref())
+    }
+
     /// What they sent besides plain text, if it's something the inbox can show.
     fn received(&self) -> Option<ReceivedContent> {
         let media = [
@@ -219,6 +237,7 @@ pub struct Text {
 #[derive(Debug, Deserialize)]
 pub struct Status {
     pub id: String,
+    pub recipient_user_id: Option<String>,
     pub status: String,
     /// When it happened, in Unix seconds.
     pub timestamp: Option<String>,
@@ -284,15 +303,25 @@ pub async fn record(account: &WhatsAppAccount, notification: Notification) -> la
             Change::Messages(value) if value.metadata.phone_number_id == account.phone_number_id => {
                 // Boxed, because together these are too large for the stack of a debug build...
                 for status in &value.statuses {
+                    if let Some(user_id) = &status.recipient_user_id {
+                        Box::pin(identities::learn(account.company_id, &status.id, user_id)).await?;
+                    }
                     Box::pin(record_status(account.company_id, status)).await?;
                 }
 
                 for incoming in &value.messages {
+                    if let Some(change) = &incoming.system {
+                        Box::pin(record_identity_change(account.company_id, incoming, change)).await?;
+                        continue;
+                    }
+                    let Some(sender) = incoming.sender() else {
+                        continue;
+                    };
+
                     // One transaction, so that a message is never saved without the chatbot that answers it...
-                    let phone = Contact::normalize_phone(&incoming.from);
                     Box::pin(db::transaction_with_attempts(3, async |_| {
-                        chatbots::hold_conversation(account.company_id, &phone).await?;
-                        Box::pin(record_incoming(account.company_id, incoming, &value.contacts)).await
+                        chatbots::hold_conversations(account.company_id, sender.matches()).await?;
+                        Box::pin(record_incoming(account.company_id, incoming, &sender, &value.contacts)).await
                     }))
                     .await?;
                 }
@@ -303,6 +332,22 @@ pub async fn record(account: &WhatsAppAccount, notification: Notification) -> la
     }
 
     Ok(())
+}
+
+async fn record_identity_change(company_id: i64, incoming: &Incoming, change: &IdentityChange) -> laravel::Result<()> {
+    let previous_user_id = change.previous_user_id.as_deref().or(incoming.from_user_id.as_deref());
+    let (Some(old), Some(new)) = (
+        Identity::new(incoming.from.as_deref(), previous_user_id),
+        Identity::new(change.wa_id.as_deref(), change.user_id.as_deref()),
+    ) else {
+        return Ok(());
+    };
+
+    db::transaction_with_attempts(3, async |_| {
+        chatbots::hold_conversations(company_id, old.matches() | new.matches()).await?;
+        identities::change(company_id, &old, &new).await
+    })
+    .await
 }
 
 async fn record_status(company_id: i64, status: &Status) -> laravel::Result<()> {
@@ -363,7 +408,7 @@ async fn save_details(message: &mut Message, next: MessageStatus, status: &Statu
     let contact = Contact::find_or_fail(message.contact_id).await?;
 
     update!(message {
-        calling_code: calling_code(&contact.phone),
+        calling_code: contact.phone.as_deref().and_then(calling_code),
         billable: pricing.is_billable(),
         pricing_category: pricing.category.as_ref().map(|category| category.replace('-', "_")),
         pricing_type: pricing.kind.clone(),
@@ -374,7 +419,12 @@ async fn save_details(message: &mut Message, next: MessageStatus, status: &Statu
     Ok(())
 }
 
-async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profile]) -> laravel::Result<()> {
+async fn record_incoming(
+    company_id: i64,
+    incoming: &Incoming,
+    sender: &Identity,
+    profiles: &[Profile],
+) -> laravel::Result<()> {
     if Message::query()
         .filter(Message::company_id.eq(company_id))
         .filter(Message::wa_message_id.eq(&incoming.id))
@@ -384,23 +434,17 @@ async fn record_incoming(company_id: i64, incoming: &Incoming, profiles: &[Profi
         return Ok(());
     }
 
-    let phone = Contact::normalize_phone(&incoming.from);
-    let name = profiles
+    let profile = profiles
         .iter()
-        .find(|profile| profile.wa_id == incoming.from)
-        .and_then(|profile| profile.profile.as_ref())
-        .map_or_else(|| phone.clone(), |profile| profile.name.clone());
+        .find(|profile| {
+            let has_id = |id: &Option<String>, sender: &Option<String>| id.is_some() && id == sender;
 
-    let contact = Contact::first_or_create(
-        Contact::company_id.eq(company_id) & Contact::phone.eq(&phone),
-        create!(Contact { name, saved: false, .. }),
-    )
-    .found_or_created()
-    .await?;
-    if let FoundOrCreated::Created(contact) = &contact {
-        outgoing_webhooks::contact_created(contact).await?;
-    }
-    let mut contact = contact.into_model();
+            has_id(&profile.wa_id, &incoming.from) || has_id(&profile.user_id, &incoming.from_user_id)
+        })
+        .and_then(|profile| profile.profile.as_ref());
+    let name = profile.and_then(|profile| profile.name.as_deref());
+    let username = profile.and_then(|profile| profile.username.as_deref());
+    let mut contact = Box::pin(identities::recognize(company_id, sender, name, username)).await?;
 
     let received = incoming.received();
     let text = incoming.text.as_ref().or(incoming.button.as_ref());

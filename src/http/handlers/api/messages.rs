@@ -1,3 +1,4 @@
+use laravel::db::Condition;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
@@ -14,7 +15,8 @@ use crate::models::{ApiKey, Contact, Conversation, Message, MessageSource, Messa
 #[laravel::input]
 #[validate(anyone)]
 pub struct MessageInput {
-    #[validate(required, regex(r"\A\+?[0-9][0-9 ()-]{6,24}\z"))]
+    /// A phone number, or the WhatsApp user ID of a contact.
+    #[validate(required, regex(r"\A(\+?[0-9][0-9 ()-]{6,24}|[A-Z]{2}\.[A-Za-z0-9.]{1,140})\z"))]
     to: String,
     #[validate(max_length(4096))]
     text: Option<String>,
@@ -32,6 +34,20 @@ pub struct TemplateInput {
     variables: Vec<String>,
 }
 
+enum To {
+    Phone(String),
+    UserId(String),
+}
+
+impl To {
+    fn matches(&self) -> Condition {
+        match self {
+            To::Phone(phone) => Contact::phone.eq(phone),
+            To::UserId(id) => Contact::wa_user_id.eq(id),
+        }
+    }
+}
+
 pub async fn show(key: Authenticated<ApiKey>, Params(id): Params<i64>) -> laravel::Result<Json<Value>> {
     let message = Message::first_where(Message::company_id.eq(key.company_id) & Message::id.eq(id))
         .await?
@@ -41,7 +57,11 @@ pub async fn show(key: Authenticated<ApiKey>, Params(id): Params<i64>) -> larave
 }
 
 pub async fn store(key: Authenticated<ApiKey>, Valid(input): Valid<MessageInput>) -> laravel::Result<Response> {
-    let phone = valid_phone("to", &input.to)?;
+    let to = if input.to.contains('.') {
+        To::UserId(input.to)
+    } else {
+        To::Phone(valid_phone("to", &input.to)?)
+    };
     if !WhatsAppAccount::query()
         .filter(WhatsAppAccount::company_id.eq(key.company_id))
         .exists()
@@ -51,8 +71,8 @@ pub async fn store(key: Authenticated<ApiKey>, Valid(input): Valid<MessageInput>
     }
 
     let message = match (input.text, input.template) {
-        (Some(text), None) => send_text(key.company_id, &phone, &text).await?,
-        (None, Some(template)) => send_template(key.company_id, phone, template).await?,
+        (Some(text), None) => send_text(key.company_id, &to, &text).await?,
+        (None, Some(template)) => send_template(key.company_id, to, template).await?,
         _ => invalid!(text => "Send either text or a template."),
     };
 
@@ -61,10 +81,10 @@ pub async fn store(key: Authenticated<ApiKey>, Valid(input): Valid<MessageInput>
         .into_response())
 }
 
-async fn send_text(company_id: i64, phone: &str, text: &str) -> laravel::Result<Message> {
+async fn send_text(company_id: i64, to: &To, text: &str) -> laravel::Result<Message> {
     let contact = Contact::query()
         .with(Contact::conversation)
-        .filter(Contact::company_id.eq(company_id) & Contact::phone.eq(phone))
+        .filter(Contact::company_id.eq(company_id) & to.matches())
         .first()
         .await?;
     let conversation = contact
@@ -81,7 +101,7 @@ async fn send_text(company_id: i64, phone: &str, text: &str) -> laravel::Result<
     Ok(message)
 }
 
-async fn send_template(company_id: i64, phone: String, input: TemplateInput) -> laravel::Result<Message> {
+async fn send_template(company_id: i64, to: To, input: TemplateInput) -> laravel::Result<Message> {
     let template = MessageTemplate::query()
         .filter(MessageTemplate::company_id.eq(company_id))
         .filter(MessageTemplate::name.eq(&input.name))
@@ -102,11 +122,20 @@ async fn send_template(company_id: i64, phone: String, input: TemplateInput) -> 
         invalid!("template.name" => "This template needs a header file or button values, which the API can't fill in.");
     }
 
-    let details = ContactDetails {
-        phone,
-        ..ContactDetails::default()
+    let contact = match to {
+        To::Phone(phone) => {
+            let details = ContactDetails {
+                phone,
+                ..ContactDetails::default()
+            };
+
+            save(company_id, &details).await?.0
+        }
+        To::UserId(_) => match Contact::first_where(Contact::company_id.eq(company_id) & to.matches()).await? {
+            Some(contact) => contact,
+            None => invalid!(to => "None of your contacts has this WhatsApp user ID."),
+        },
     };
-    let (contact, _) = save(company_id, &details).await?;
     if !contact.subscribed {
         invalid!(to => "This contact is unsubscribed.");
     }

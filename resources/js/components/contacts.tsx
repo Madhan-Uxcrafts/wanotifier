@@ -6,6 +6,15 @@ import { countries, joinPhone, type Phone, splitPhone, typePhone } from '@/count
 import { useCompany } from '@/hooks/useCompany';
 import type { Contact, ContactList, Tag } from '@/types';
 
+/** What WhatsApp shows of someone next to their name: their number, or their username when they keep it private. */
+export function whatsAppHandle(contact: Contact) {
+    if (contact.phone) {
+        return `+${contact.phone}`;
+    }
+
+    return contact.username ? `@${contact.username}` : 'Number is private';
+}
+
 export function Avatar({ contact }: { contact: Contact }) {
     if (contact.picture_path) {
         return (
@@ -188,7 +197,7 @@ export function ContactForm({ contact, lists, tags, attributeNames, onSaved }: C
     const { data, setData, post, put, processing, errors } = useForm({
         first_name: contact ? contact.name.slice(0, contact.name.length - lastName.length).trim() : '',
         last_name: lastName,
-        phone: contact ? `+${contact.phone}` : '',
+        phone: contact?.phone ? `+${contact.phone}` : '',
         email: contact?.email ?? '',
         subscribed: contact?.subscribed ?? true,
         picture: null as File | null,
@@ -257,7 +266,15 @@ export function ContactForm({ contact, lists, tags, attributeNames, onSaved }: C
                     <Input type="email" value={data.email} onChange={(event) => setData('email', event.target.value)} />
                 </Field>
             </div>
-            <Field label="WhatsApp number" error={errors.phone}>
+            <Field
+                label="WhatsApp number"
+                error={errors.phone}
+                hint={
+                    contact?.wa_user_id && !contact.phone
+                        ? 'WhatsApp keeps this number private. You can answer without it, so only add it if they gave it to you.'
+                        : undefined
+                }
+            >
                 <PhoneInput value={data.phone} onChange={(phone) => setData('phone', phone)} />
             </Field>
 

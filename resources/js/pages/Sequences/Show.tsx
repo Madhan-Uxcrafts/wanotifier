@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 
+import { whatsAppHandle } from '@/components/contacts';
 import { EnrollmentBadge, statusLabels, stopReasons } from '@/components/sequences';
 import { Badge, Button, Card, EmptyState, Input, LinkButton, Pagination, Select } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
@@ -321,7 +322,9 @@ function People({
                                 <tr key={enrollment.id} className="align-top">
                                     <td className="py-2.5 pr-4">
                                         <p className="font-medium">{enrollment.contact?.name}</p>
-                                        <p className="text-xs text-slate-500">+{enrollment.contact?.phone}</p>
+                                        <p className="text-xs text-slate-500">
+                                            {enrollment.contact && whatsAppHandle(enrollment.contact)}
+                                        </p>
                                     </td>
                                     <td className="py-2.5 pr-4">
                                         <EnrollmentBadge status={enrollment.status} />

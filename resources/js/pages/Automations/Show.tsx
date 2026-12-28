@@ -1,3 +1,4 @@
+import { whatsAppHandle } from '@/components/contacts';
 import { Badge, Card, EmptyState, LinkButton, Pagination } from '@/components/ui';
 import { useCompany } from '@/hooks/useCompany';
 import AppLayout from '@/layouts/AppLayout';
@@ -54,7 +55,9 @@ export default function Show({ automation, runs, contacts }: Props) {
                                         <tr key={run.id}>
                                             <td className="py-2.5 pr-4">
                                                 <p className="font-medium">{run.contact?.name}</p>
-                                                <p className="text-xs text-slate-500">+{run.contact?.phone}</p>
+                                                <p className="text-xs text-slate-500">
+                                                    {run.contact && whatsAppHandle(run.contact)}
+                                                </p>
                                             </td>
                                             <td className="max-w-md py-2.5 pr-4">
                                                 {run.message ? (

@@ -9,7 +9,10 @@ use crate::models::{Contact, Direction, MediaKind, Message, MessageContent, Mess
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ContactResource {
     pub id: i64,
-    pub phone: String,
+    /// `None` when WhatsApp keeps the number of someone with a username private.
+    pub phone: Option<String>,
+    pub whatsapp_user_id: Option<String>,
+    pub username: Option<String>,
     pub name: String,
     pub first_name: String,
     pub last_name: Option<String>,
@@ -124,6 +127,8 @@ impl From<Contact> for ContactResource {
                 .map(|attribute| (attribute.name.clone(), attribute.value.clone()))
                 .collect(),
             phone: contact.phone,
+            whatsapp_user_id: contact.wa_user_id,
+            username: contact.username,
             name: contact.name,
             last_name: contact.last_name,
             email: contact.email,

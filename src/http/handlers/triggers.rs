@@ -171,7 +171,7 @@ async fn form(company: &Company, trigger: Option<Trigger>) -> laravel::Result<Pa
                 .await?;
 
             (
-                contact.map(|contact| contact.phone),
+                contact.and_then(|contact| contact.phone),
                 request.map(|request| request.payload),
             )
         }

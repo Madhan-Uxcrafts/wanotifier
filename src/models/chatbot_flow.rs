@@ -664,7 +664,7 @@ pub struct Person {
     pub name: String,
     pub first_name: String,
     pub last_name: Option<String>,
-    pub phone: String,
+    pub phone: Option<String>,
     pub email: Option<String>,
     pub subscribed: bool,
     pub tags: BTreeSet<i64>,
@@ -703,7 +703,7 @@ impl Person {
             "name" => Some(self.name.as_str()),
             "first_name" => Some(self.first_name.as_str()),
             "last_name" => self.last_name.as_deref(),
-            "phone" => Some(self.phone.as_str()),
+            "phone" => self.phone.as_deref(),
             "email" => self.email.as_deref(),
             _ => None,
         }
